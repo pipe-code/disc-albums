@@ -1,4 +1,4 @@
-# Disc Álbumes
+# Disc Albums
 
 [English](README.md) · **Español**
 
@@ -20,7 +20,7 @@ App de terceros para el **FiiO SNOWSKY DISC** (firmware V2.73 o superior) para n
   1. controles, barra de progreso, título y artista sobre la portada girando, oscurecida;
   2. **letra sincronizada** de la etiqueta `LYRICS` (formato LRC), con la línea actual resaltada;
   3. solo la portada girando.
-- **Botones físicos** como en el reproductor original: volumen, Play (pausa; mantener = siguiente), Vol ± mantenido = canción siguiente/anterior, encendido = apagar pantalla.
+- **Botones físicos** como en el reproductor original: Vol ± (toque = volumen; mantener = canción siguiente/anterior), Play (pausa; mantener = siguiente canción), encendido = apagar pantalla.
 - **Pantalla de bloqueo** con el GIF elegido en la configuración del Disc; se vuelve deslizando.
 - **Gesto atrás** desde el borde izquierdo (reproductor → lista → carrusel → confirmación para salir).
 - **Inglés y español**, según el idioma del sistema del Disc.
@@ -38,7 +38,7 @@ El audio se decodifica con el decodificador del propio Disc (`libfiio_decoder`) 
 
 1. Copia la carpeta `disc_albums` (de `device/build/tfcard/apps/` o de una versión publicada) a `apps/` en la raíz de la microSD.
 2. En el Disc: **Browse files → apps → disc_albums → app.json → Install**.
-3. Abre **Álbumes** desde el inicio. La primera vez lee la biblioteca (`Music/` de la tarjeta) y guarda una caché junto a la app; después solo lee los álbumes nuevos o modificados.
+3. Abre **Disc Albums** desde el inicio. La primera vez lee la biblioteca (`Music/` de la tarjeta) y guarda una caché junto a la app; después solo lee los álbumes nuevos o modificados.
 
 Requisitos de la biblioteca: archivos **FLAC** con etiquetas (ALBUM, ARTIST/ALBUMARTIST, TITLE, TRACKNUMBER, DISCNUMBER) y portada incrustada; una carpeta por álbum.
 

@@ -1,6 +1,6 @@
 {
     "schema_version": 1,
-    "name": "Álbumes",
+    "name": "Disc Albums",
     "icon": "icon.png",
     "executable": "disc_albums",
     "audio_mode": "self",

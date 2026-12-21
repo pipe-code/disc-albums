@@ -1,7 +1,6 @@
 /* Arranque en el Snowsky Disc: framebuffer 360×360 (rotado 180°), táctil cst816t y botones físicos.
  * - Botón de encendido (pulsación corta): apaga/enciende la pantalla.
- * - Volumen +/− (corto): volumen de 2 en 2, con indicador en pantalla.
- * - Volumen +/− (largo o doble): canción siguiente/anterior.
+ * - Volumen +/−: toque = volumen de 2 en 2 (con indicador); mantener = canción siguiente/anterior.
  * - Play (corto): pausa/reanudar; largo o doble: siguiente canción.
  * - Mantener el encendido ~3 s: el firmware cierra la app y vuelve al sistema original.
  * La biblioteca se lee de la tarjeta (/tmp/sdcard/Music o /tmp/sdcard) y la caché queda junto a la app. */
@@ -86,13 +85,31 @@ static void set_screen(int on)
 }
 
 /* Códigos crudos del driver (tabla de libdisc_hw): el primero de cada botón es la pulsación corta;
- * los otros dos son pulsación larga y doble. Encendido largo lo maneja el firmware (salir). */
+ * los otros dos son pulsación larga y doble (no se sabe cuál es cuál). Encendido largo lo maneja el firmware.
+ * Vol +/−: toque = volumen. Para los otros códigos se decide por tiempo: si a los 300 ms el botón sigue
+ * presionado es "mantener" → canción siguiente/anterior; si ya se soltó eran toques seguidos → volumen. */
+static struct { unsigned int code; int dir, released; uint32_t t; } vol_pending;
+
+static void vol_pending_tick(void)
+{
+    if (!vol_pending.code || now_ms() - vol_pending.t < 300) return;
+    if (vol_pending.released) {                        /* toques seguidos: solo volumen (dos pasos) */
+        printf("vol %u: toques seguidos -> volumen\n", vol_pending.code);
+        app_volume_step(4 * vol_pending.dir);
+    } else {                                           /* sigue presionado: cambiar de canción */
+        printf("vol %u: mantener -> %s\n", vol_pending.code, vol_pending.dir > 0 ? "siguiente" : "anterior");
+        if (vol_pending.dir > 0) player_next(); else player_prev();
+    }
+    vol_pending.code = 0;
+}
+
 static void poll_keys(int fd)
 {
     unsigned int code; int value;
     while (fd >= 0 && disc_hw_keys_read(fd, &code, &value) == 1) {
-        printf("tecla %u valor %d\n", code, value);
-        if (value != 1) continue;                         /* solo al presionar */
+        printf("tecla %u valor %d t=%u\n", code, value, now_ms());
+        if (value == 0) { if (vol_pending.code == code) vol_pending.released = 1; continue; }   /* soltar */
+        if (value != 1) continue;                         /* repeticiones del driver: se ignoran */
         switch (code) {
         case 259:                                         /* encendido corto */
             if (!screen_off) { lock_activate(); lv_refr_now(NULL); set_screen(0); }   /* apagar: deja lista la de bloqueo */
@@ -100,8 +117,12 @@ static void poll_keys(int fd)
             break;
         case 251: app_volume_step(2); break;              /* Vol + corto */
         case 252: app_volume_step(-2); break;             /* Vol − corto */
-        case 263: case 266: player_next(); break;         /* Vol + largo/doble: siguiente */
-        case 262: case 267: player_prev(); break;         /* Vol − largo/doble: anterior */
+        case 263: case 266: case 262: case 267:           /* Vol largo o doble: se decide en vol_pending_tick */
+            vol_pending.code = code;
+            vol_pending.dir = (code == 263 || code == 266) ? 1 : -1;
+            vol_pending.released = 0;
+            vol_pending.t = now_ms();
+            break;
         case 250: app_play_key(); break;                  /* Play corto: pausa/reanudar */
         case 268: case 269: player_next(); break;         /* Play largo/doble: siguiente */
         default: break;
@@ -163,6 +184,7 @@ int main(void)
         lv_tick_inc(t - prev);
         prev = t;
         poll_keys(keys);
+        vol_pending_tick();
         if (!screen_off) lv_timer_handler();
         usleep(5000);
     }

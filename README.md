@@ -20,7 +20,7 @@ A third-party app for the **FiiO SNOWSKY DISC** (firmware V2.73 or later) to bro
   1. controls, progress bar, title and artist over the spinning, dimmed cover;
   2. **synced lyrics** from the `LYRICS` tag (LRC format), with the current line highlighted;
   3. just the spinning cover.
-- **Hardware buttons** like the stock player: volume, Play (pause; hold = next), hold Vol ± = next/previous song, Power = screen off.
+- **Hardware buttons** like the stock player: Vol ± (press = volume; hold = next/previous song), Play (pause; hold = next song), Power = screen off.
 - **Lock screen** with the GIF chosen in the Disc settings; swipe to return.
 - **Back gesture** from the left edge (player → list → carousel → exit confirmation).
 - **English and Spanish**, following the Disc system language.
@@ -38,7 +38,7 @@ Audio is decoded with the Disc's own decoder (`libfiio_decoder`) and sent to the
 
 1. Copy the `disc_albums` folder (from `device/build/tfcard/apps/` or a release) to `apps/` at the root of the microSD card.
 2. On the Disc: **Browse files → apps → disc_albums → app.json → Install**.
-3. Open **Álbumes** from the home screen. The first launch reads the library (`Music/` on the card) and stores a cache next to the app; later launches only read new or changed albums.
+3. Open **Disc Albums** from the home screen. The first launch reads the library (`Music/` on the card) and stores a cache next to the app; later launches only read new or changed albums.
 
 Library requirements: **FLAC** files with tags (ALBUM, ARTIST/ALBUMARTIST, TITLE, TRACKNUMBER, DISCNUMBER) and an embedded cover, one folder per album.
 
