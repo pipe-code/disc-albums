@@ -1,0 +1,59 @@
+name: Build and release
+
+# - Pushing a tag like v1.0.0 builds the app and publishes a GitHub release with the zip.
+# - "Run workflow" (manual) or a pull request only builds and uploads the zip as an artifact.
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version
+        id: version
+        run: |
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then v="$GITHUB_REF_NAME"; else v="dev-${GITHUB_SHA::7}"; fi
+          echo "value=$v" >> "$GITHUB_OUTPUT"
+
+      # The FiiO toolchain needs glibc 2.28, so the build runs in Debian 10 (like device/build.sh).
+      - name: Build in Debian 10
+        run: |
+          docker run --rm --platform linux/amd64 \
+            -v "$PWD":/work -w /work \
+            -e VERSION="${{ steps.version.outputs.value }}" \
+            debian:buster bash device/ci-build.sh
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: disc-albums-${{ steps.version.outputs.value }}
+          path: dist/*
+
+      - name: Publish release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cat > notes.md <<EOF
+          ## Install / Instalar
+
+          1. Unzip \`disc-albums-${TAG}.zip\` at the **root of the microSD card** (it creates \`apps/disc_albums/\`).
+             Descomprime el zip en la **raíz de la microSD** (crea \`apps/disc_albums/\`).
+          2. On the Disc / En el Disc: **Browse files → apps → disc_albums → app.json → Install**.
+          3. Open / Abre **Disc Albums**.
+
+          Requires SNOWSKY DISC firmware **V2.73** or later. Updating from a previous version: replace the files in \`apps/disc_albums/\` (keep \`cache/\`).
+          Requiere firmware **V2.73** o superior. Para actualizar: reemplaza los archivos de \`apps/disc_albums/\` (conserva \`cache/\`).
+
+          SHA-256: \`$(cut -d' ' -f1 dist/disc-albums-${TAG}.zip.sha256)\`
+          EOF
+          gh release create "$TAG" dist/* --title "Disc Albums $TAG" --notes-file notes.md

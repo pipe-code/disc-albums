@@ -174,7 +174,10 @@ int main(void)
     id.read_cb = read_touch;
     lv_indev_drv_register(&id);
 
-    printf("Música: %s\nCaché: %s\n", music, cache);
+#ifndef APP_VERSION
+#define APP_VERSION "dev"
+#endif
+    printf("Disc Albums %s\nMúsica: %s\nCaché: %s\n", APP_VERSION, music, cache);
     app_create_scanning(music, cache);
 
     int keys = disc_hw_keys_open();

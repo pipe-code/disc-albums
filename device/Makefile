@@ -1,6 +1,7 @@
 # Compilación para el Snowsky Disc. Se ejecuta DENTRO del contenedor disc-build (ver build.sh),
 # con el SDK de FiiO en /sdk y este proyecto en /work.
 SDK         ?= /sdk
+VERSION     ?= dev
 TP          := $(SDK)/third_party
 CC          := $(SDK)/toolchain/bin/mips-linux-gnu-gcc
 LVGL        := $(TP)/lvgl
@@ -9,7 +10,8 @@ CPPFLAGS    := -I$(LVGL)/include -I$(LVGL)/include/lvgl -I$(LVGL)/include/lvgl/s
                -I$(TP)/lv_drivers/indev -I$(SDK)/include -I../src \
                -I$(TP)/tinyalsa/include/tinyalsa -I$(TP)/fiio_decoder/include \
                -D_GNU_SOURCE -DLV_CONF_INCLUDE_SIMPLE -DLV_LVGL_H_INCLUDE_SIMPLE \
-               -DMAKE_SCREEN_RESOLUTION=2 -DMAKE_FBIO_WAITFORVSYNC -DLV_MAKE_BY_MIPS
+               -DMAKE_SCREEN_RESOLUTION=2 -DMAKE_FBIO_WAITFORVSYNC -DLV_MAKE_BY_MIPS \
+               -DAPP_VERSION='"$(VERSION)"'
 CFLAGS      := -O2 -Wall -Wno-unused-parameter -pthread
 LDFLAGS     := -no-pie -Wl,--dynamic-linker=/lib/ld-linux-mipsn8.so.1 -Wl,-rpath,'$$ORIGIN'
 LDLIBS      := $(LVGL)/lib/liblvgl.a $(TP)/freetype/lib/libfreetype.a $(SDK)/lib/libdisc_hw.so.1 \

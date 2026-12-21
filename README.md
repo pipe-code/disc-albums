@@ -36,7 +36,7 @@ Audio is decoded with the Disc's own decoder (`libfiio_decoder`) and sent to the
 
 ## Install on the Disc
 
-1. Copy the `disc_albums` folder (from `device/build/tfcard/apps/` or a release) to `apps/` at the root of the microSD card.
+1. Download `disc-albums-<version>.zip` from [Releases](../../releases) and unzip it at the **root of the microSD card** (it creates `apps/disc_albums/`).
 2. On the Disc: **Browse files → apps → disc_albums → app.json → Install**.
 3. Open **Disc Albums** from the home screen. The first launch reads the library (`Music/` on the card) and stores a cache next to the app; later launches only read new or changed albums.
 
@@ -56,6 +56,8 @@ device/build.sh
 ```
 
 The script builds a Debian 10 (amd64) image, clones the [official FiiO SDK](https://github.com/GoldMinerFangFish/snowsky_disc_third_party_application) into a Docker volume and compiles with its MIPS toolchain. The package ends up in `device/build/tfcard/apps/disc_albums`.
+
+Releases are built by GitHub Actions (`.github/workflows/release.yml`) with `device/ci-build.sh`, against a pinned SDK commit. To publish a version: `git tag v1.0.0 && git push origin v1.0.0`.
 
 ### Simulator (Mac)
 A round 360×360 SDL2 window; the mouse acts as the touchscreen and playback is simulated (no sound).
