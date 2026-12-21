@@ -582,7 +582,22 @@ static void scan_playlist(scan_album *a)
         normalize_path(rel);
         char tp[2400]; snprintf(tp, sizeof tp, "%s/%s", music_root, rel);
         flac_info fi;
-        if (read_flac(tp, &fi, 0) != 0) continue;              /* archivo que no existe: se omite */
+        if (read_flac(tp, &fi, 0) != 0) {
+            /* exFAT no admite carpetas que terminan en punto o espacio: en el Disc (Linux) se ven sin ellos
+             * ("O.N.I.F.C." → "O.N.I.F.C"), aunque la playlist se haya hecho en un Mac con el nombre completo */
+            char alt[1300]; size_t o = 0;
+            for (const char *c = rel; *c && o < sizeof alt - 1; c++) {
+                if (*c == '/') while (o && (alt[o - 1] == '.' || alt[o - 1] == ' ')) o--;
+                alt[o++] = *c;
+            }
+            alt[o] = 0;
+            snprintf(tp, sizeof tp, "%s/%s", music_root, alt);
+            if (strcmp(alt, rel) == 0 || read_flac(tp, &fi, 0) != 0) {
+                printf("playlist %s: no se encontró %s\n", a->plfile, rel);
+                continue;                                      /* archivo que no existe: se omite */
+            }
+            snprintf(rel, sizeof rel, "%s", alt);
+        }
         if (n == cap) { cap *= 2; t = realloc(t, cap * sizeof *t); }
         t[n].disc = 1; t[n].track = n + 1; t[n].secs = fi.seconds;
         t[n].file = xstrdup(rel);
