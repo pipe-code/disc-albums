@@ -21,6 +21,7 @@ App de terceros para el **FiiO SNOWSKY DISC** (firmware V2.73 o superior) para n
   1. controles, barra de progreso, título y artista sobre la portada girando, oscurecida;
   2. **letra sincronizada** de la etiqueta `LYRICS` (formato LRC), con la línea actual resaltada;
   3. solo la portada girando.
+- **Salida Bluetooth**: toca la pastilla de salida en el reproductor para elegir audífonos con cable o un parlante/audífonos Bluetooth. Solo se conecta al dispositivo que tocas, nunca solo. SBC a 44,1 kHz (SBC XQ si el dispositivo lo admite), con su propio volumen.
 - **Botones físicos** como en el reproductor original: Vol ± (toque = volumen; mantener = canción siguiente/anterior), Play (pausa; mantener = siguiente canción), encendido = apagar pantalla.
 - **Pantalla de bloqueo** con el GIF elegido en la configuración del Disc; se vuelve deslizando.
 - **Gesto atrás** desde el borde izquierdo (reproductor → lista → carrusel → confirmación para salir).

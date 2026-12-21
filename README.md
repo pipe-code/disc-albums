@@ -21,6 +21,7 @@ A third-party app for the **FiiO SNOWSKY DISC** (firmware V2.73 or later) to bro
   1. controls, progress bar, title and artist over the spinning, dimmed cover;
   2. **synced lyrics** from the `LYRICS` tag (LRC format), with the current line highlighted;
   3. just the spinning cover.
+- **Bluetooth output** — tap the output pill on the player to pick wired headphones or a Bluetooth speaker/headphones. It only connects to the device you tap, never on its own. SBC at 44.1 kHz (SBC XQ when supported), with its own volume.
 - **Hardware buttons** like the stock player: Vol ± (press = volume; hold = next/previous song), Play (pause; hold = next song), Power = screen off.
 - **Lock screen** with the GIF chosen in the Disc settings; swipe to return.
 - **Back gesture** from the left edge (player → list → carousel → exit confirmation).
