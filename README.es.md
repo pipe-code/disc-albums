@@ -14,7 +14,7 @@ App de terceros para el **FiiO SNOWSKY DISC** (firmware V2.73 o superior) para n
 ## Funciones
 
 - **Carrusel de portadas**: el álbum seleccionado al centro y los demás apilados a los lados como discos vistos de canto. Orden alfabético, arrastre con inercia; tocar un disco salta a él.
-- **Filtro** — desliza hacia abajo en el carrusel para ver solo un artista o un género (de la etiqueta `GENRE`). Toca la pastilla de arriba para quitarlo.
+- **Filtro**: desliza hacia abajo en el carrusel para ver solo un artista o un género (de la etiqueta `GENRE`). Toca la pastilla de arriba para quitarlo.
 - **Lista de canciones**: los títulos del álbum, o título y artista en las playlists. Los álbumes dobles se separan por disco.
 - **Playlists**: los `.m3u8` de `Music/Playlists` aparecen como discos al principio del carrusel, con la imagen `.jpg` del mismo nombre como portada.
 - **Reproductor con tres vistas** (deslizar de lado):
