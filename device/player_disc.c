@@ -58,16 +58,19 @@ static unsigned int pcm_rate;
  * (antes, con 1,2, nuestro 34 sonaba como su 50). */
 static unsigned int attenuation(int pct) { return pct <= 0 ? 255 : (unsigned int)((100 - pct) * 8 / 5); }
 
-/* reescribe settings.txt cambiando solo "volume=" (conserva "lang=" y otras opciones) */
-static void save_settings(int vol)
+/* volumen de cada salida: el del cable (DAC) y el del Bluetooth son independientes, como en un teléfono */
+static int vol_wired = 30, vol_bt = 80;
+
+/* reescribe settings.txt cambiando solo los volúmenes (conserva "lang=" y otras opciones) */
+static void save_settings(void)
 {
     char keep[1024] = "", line[256];
     FILE *f = fopen(settings, "r");
     while (f && fgets(line, sizeof line, f))
-        if (strncmp(line, "volume=", 7) && strlen(keep) + strlen(line) < sizeof keep - 1) strcat(keep, line);
+        if (strncmp(line, "volume", 6) && strlen(keep) + strlen(line) < sizeof keep - 1) strcat(keep, line);
     if (f) fclose(f);
     f = fopen(settings, "w");
-    if (f) { fputs(keep, f); fprintf(f, "volume=%d\n", vol); fclose(f); }
+    if (f) { fputs(keep, f); fprintf(f, "volume=%d\nvolume_bt=%d\n", vol_wired, vol_bt); fclose(f); }
 }
 
 static void load_settings(void)
@@ -75,7 +78,8 @@ static void load_settings(void)
     FILE *f = fopen(settings, "r");
     char line[128]; int v;
     while (f && fgets(line, sizeof line, f))
-        if (sscanf(line, "volume=%d", &v) == 1 && v >= 0 && v <= 100) info.volume = v;
+        if (sscanf(line, "volume=%d", &v) == 1 && v >= 0 && v <= 100) info.volume = vol_wired = v;
+        else if (sscanf(line, "volume_bt=%d", &v) == 1 && v >= 0 && v <= 100) vol_bt = v;
     if (f) fclose(f);
 }
 
@@ -110,6 +114,7 @@ static struct {
     long (*writei)(void *pcm, const void *buf, unsigned long frames);
     int (*recover)(void *pcm, int err, int silent);
     int (*drop)(void *pcm);
+    int (*prepare)(void *pcm);
     int (*close)(void *pcm);
 } alsa;
 static void *bt_pcm;                 /* PCM de BlueALSA abierto */
@@ -127,8 +132,9 @@ static int load_alsa(void)
     alsa.writei = dlsym(alsa.lib, "snd_pcm_writei");
     alsa.recover = dlsym(alsa.lib, "snd_pcm_recover");
     alsa.drop = dlsym(alsa.lib, "snd_pcm_drop");
+    alsa.prepare = dlsym(alsa.lib, "snd_pcm_prepare");
     alsa.close = dlsym(alsa.lib, "snd_pcm_close");
-    if (!alsa.open || !alsa.set_params || !alsa.writei || !alsa.recover || !alsa.drop || !alsa.close) {
+    if (!alsa.open || !alsa.set_params || !alsa.writei || !alsa.recover || !alsa.drop || !alsa.prepare || !alsa.close) {
         fprintf(stderr, "libasound: faltan funciones\n");
         dlclose(alsa.lib); alsa.lib = NULL;
         return -1;
@@ -137,6 +143,14 @@ static int load_alsa(void)
 }
 
 static int output_is_open(void) { return pcm != NULL || bt_pcm != NULL; }
+
+/* Descarta el audio pendiente (saltar/adelantar). El PCM del DAC se cierra (reutilizarlo tras vaciarlo
+ * lo dejaba desbocado); el de Bluetooth solo se vacía, para no cortar el enlace con el parlante. */
+static void flush_output(void)
+{
+    if (bt_pcm) { alsa.drop(bt_pcm); alsa.prepare(bt_pcm); return; }
+    if (pcm) { disc_hw_audio_set_mute(dac, 1); pcm_close(pcm); pcm = NULL; pcm_rate = 0; }
+}
 
 static void close_pcm(void)
 {
@@ -159,6 +173,8 @@ void player_set_output(const char *addr)
     if (addr) snprintf(want, sizeof want, "%s", addr);
     if (strcmp(want, bt_addr)) {
         snprintf(bt_addr, sizeof bt_addr, "%s", want);
+        info.volume = want[0] ? vol_bt : vol_wired;      /* cada salida recuerda su volumen */
+        vol_dirty = 1;
         route_dirty = 1;
         printf("salida de audio: %s\n", want[0] ? want : "cable");
         pthread_cond_broadcast(&cv);
@@ -272,6 +288,7 @@ static int write_pcm(const int32_t *buf, unsigned int nfr, unsigned int rate, in
     if (bt_addr[0]) {                                      /* el Bluetooth no responde: volver al cable */
         fprintf(stderr, "Bluetooth sin respuesta: el audio vuelve al cable\n");
         bt_addr[0] = 0;
+        info.volume = vol_wired; vol_dirty = 1;
     }
     pthread_mutex_unlock(&mu);
     return -1;
@@ -333,13 +350,13 @@ static int play_current(void)
         pthread_mutex_lock(&mu);
         if (quit || req_track >= 0) {
             pthread_mutex_unlock(&mu);
-            if (output_is_open()) { disc_hw_audio_set_mute(dac, 1); close_pcm(); }   /* descartar el búfer: se reabre limpio */
+            flush_output();                                    /* descartar lo que quedaba en el búfer */
             result = 0; break;
         }
         if (req_seek >= 0) {                                   /* adelantar/atrasar */
             int s = req_seek; req_seek = -1; info.pos = s; info.pos_ms = s * 1000;
             pthread_mutex_unlock(&mu);
-            if (output_is_open()) { disc_hw_audio_set_mute(dac, 1); close_pcm(); }   /* se reabre limpio en la próxima escritura */
+            flush_output();
             seek_to(h, s);
             frames = (uint64_t)s * rate;
             guard_t0 = mono_ms(); guard_f0 = frames;
@@ -524,8 +541,9 @@ void player_set_volume(int v)
     if (v > 100) v = 100;
     pthread_mutex_lock(&mu);
     info.volume = v; vol_dirty = 1;
+    if (bt_addr[0]) vol_bt = v; else vol_wired = v;
     pthread_mutex_unlock(&mu);
-    save_settings(v);
+    save_settings();
 }
 
 void player_get(player_info *out)

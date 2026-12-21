@@ -583,20 +583,42 @@ static void scan_playlist(scan_album *a)
         char tp[2400]; snprintf(tp, sizeof tp, "%s/%s", music_root, rel);
         flac_info fi;
         if (read_flac(tp, &fi, 0) != 0) {
-            /* exFAT no admite carpetas que terminan en punto o espacio: en el Disc (Linux) se ven sin ellos
-             * ("O.N.I.F.C." → "O.N.I.F.C"), aunque la playlist se haya hecho en un Mac con el nombre completo */
-            char alt[1300]; size_t o = 0;
-            for (const char *c = rel; *c && o < sizeof alt - 1; c++) {
-                if (*c == '/') while (o && (alt[o - 1] == '.' || alt[o - 1] == ' ')) o--;
-                alt[o++] = *c;
+            /* exFAT no admite ciertos caracteres. Al copiar desde un Mac, macOS los guarda con su esquema
+             * SFM (zona privada de Unicode): un punto o espacio al final del nombre → U+F029 / U+F028, y
+             * " * < > ? \ | → U+F020…U+F027. El Mac los muestra normales, pero el Disc (Linux) ve esos
+             * caracteres, así que una playlist hecha en el Mac no los encuentra ("O.N.I.F.C." → "O.N.I.F.C\uF029").
+             * Se prueba con esa traducción y, por si la copia vino de otro sistema, quitando puntos/espacios finales. */
+            char alt[2][1500];
+            size_t o0 = 0, o1 = 0;
+            for (const char *c = rel; *c; c++) {
+                const char *end = strchr(c, '/');
+                int last = end ? c == end - 1 : c[1] == 0;          /* último carácter del componente */
+                const char *sfm = NULL;
+                switch (*c) {
+                case '"': sfm = "\xEF\x80\xA0"; break;  case '*': sfm = "\xEF\x80\xA1"; break;
+                case '<': sfm = "\xEF\x80\xA3"; break;  case '>': sfm = "\xEF\x80\xA4"; break;
+                case '?': sfm = "\xEF\x80\xA5"; break;  case '\\': sfm = "\xEF\x80\xA6"; break;
+                case '|': sfm = "\xEF\x80\xA7"; break;
+                case ' ': if (last) sfm = "\xEF\x80\xA8"; break;
+                case '.': if (last && c > rel && c[-1] != '/') sfm = "\xEF\x80\xA9"; break;
+                }
+                if (sfm) { size_t n = strlen(sfm); if (o0 + n < sizeof alt[0]) { memcpy(alt[0] + o0, sfm, n); o0 += n; } }
+                else if (o0 < sizeof alt[0] - 1) alt[0][o0++] = *c;
+                if (*c == '/') while (o1 && (alt[1][o1 - 1] == '.' || alt[1][o1 - 1] == ' ')) o1--;
+                if (o1 < sizeof alt[1] - 1) alt[1][o1++] = *c;
             }
-            alt[o] = 0;
-            snprintf(tp, sizeof tp, "%s/%s", music_root, alt);
-            if (strcmp(alt, rel) == 0 || read_flac(tp, &fi, 0) != 0) {
+            alt[0][o0] = 0; alt[1][o1] = 0;
+            int found = -1;
+            for (int k = 0; k < 2 && found < 0; k++) {
+                if (!strcmp(alt[k], rel)) continue;
+                snprintf(tp, sizeof tp, "%s/%s", music_root, alt[k]);
+                if (read_flac(tp, &fi, 0) == 0) found = k;
+            }
+            if (found < 0) {
                 printf("playlist %s: no se encontró %s\n", a->plfile, rel);
                 continue;                                      /* archivo que no existe: se omite */
             }
-            snprintf(rel, sizeof rel, "%s", alt);
+            snprintf(rel, sizeof rel, "%s", alt[found]);
         }
         if (n == cap) { cap *= 2; t = realloc(t, cap * sizeof *t); }
         t[n].disc = 1; t[n].track = n + 1; t[n].secs = fi.seconds;
