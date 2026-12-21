@@ -16,7 +16,7 @@
 
 typedef struct { lv_obj_t *box, *img; int index; } slot_t;
 
-static lv_obj_t *scr, *lbl_album, *lbl_artist, *arc, *np_btn;
+static lv_obj_t *scr, *lbl_album, *lbl_artist, *arc, *np_btn, *top_row, *chip, *chip_lbl;
 static slot_t slots[SLOTS];
 static float pos, vel, target;
 static enum { IDLE, DRAG, FLING, SNAP } state = IDLE;
@@ -25,6 +25,7 @@ static lv_point_t press_pt, last_pt;
 static uint32_t press_ms, last_ms;
 static int shown_index = -1;
 static int moved;
+static int axis;               /* 0 = aún no se sabe, 1 = horizontal (carrusel), 2 = hacia abajo (filtro) */
 
 static float clampf(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
 
@@ -57,20 +58,20 @@ static void update_labels(int idx)
 {
     if (idx == shown_index) return;
     shown_index = idx;
-    album_t *a = lib_get(idx);
+    album_t *a = lib_get(lib_view_index(idx));
     if (!a) return;
     lv_label_set_text(lbl_album, a->album);
     if (a->playlist) lv_label_set_text_fmt(lbl_artist, tr(S_PLAYLIST_N), a->ntracks);
     else lv_label_set_text(lbl_artist, a->artist);
-    lv_arc_set_value(arc, lib_count() > 1 ? 1000 - idx * 1000 / (lib_count() - 1) : 0);
+    lv_arc_set_value(arc, lib_view_count() > 1 ? 1000 - idx * 1000 / (lib_view_count() - 1) : 0);
 }
 
 static void layout(void)
 {
-    int n = lib_count();
+    int n = lib_view_count();
     int base = (int)floorf(pos);
     int center = (int)lroundf(clampf(pos, 0, n - 1));
-    lib_keep_covers(center, 10);
+    lib_keep_view_covers(center, 10);
 
     /* asignar índices a los slots: de base-6 a base+5 */
     float order[SLOTS];
@@ -92,7 +93,7 @@ static void layout(void)
         float need = w * COVER_SIZE / h;
         int lv = 0;
         for (int l = 3; l >= 0; l--) if (cover_levels[l] >= need - 0.5f) { lv = l; break; }
-        const lv_img_dsc_t *c = lib_cover(i, lv);
+        const lv_img_dsc_t *c = lib_cover(lib_view_index(i), lv);
         if (c && lv_img_get_src(sl->img) != c) lv_img_set_src(sl->img, c);
         lv_img_set_zoom(sl->img, (uint16_t)lroundf(h * 256.f / COVER_SIZE));
         lv_obj_set_pos(sl->img, (iw - cover_levels[lv]) / 2, (ih - COVER_SIZE) / 2);
@@ -112,11 +113,35 @@ static void layout(void)
 
 static void snap_to(int idx)
 {
-    target = clampf(idx, 0, lib_count() - 1);
+    target = clampf(idx, 0, lib_view_count() - 1);
     state = SNAP;
 }
 
 static void np_clicked(lv_event_t *e) { nowplaying_open(); }
+
+static void update_chip(void)
+{
+    if (lib_filter_kind() == FILTER_NONE) { lv_obj_add_flag(chip, LV_OBJ_FLAG_HIDDEN); return; }
+    lv_label_set_text(chip_lbl, lib_filter_value());
+    lv_obj_clear_flag(chip, LV_OBJ_FLAG_HIDDEN);
+}
+
+/* El filtro cambió: se queda en el mismo álbum si sigue en la vista; si no, empieza por el primero. */
+void coverflow_refilter_keep(int keep_index)
+{
+    int p = lib_view_find(keep_index);
+    pos = target = p >= 0 ? p : 0;
+    vel = 0; state = IDLE; shown_index = -1;
+    update_chip();
+    layout();
+}
+
+static void chip_clicked(lv_event_t *e)
+{
+    int cur = coverflow_current();
+    lib_set_filter(FILTER_NONE, NULL);
+    coverflow_refilter_keep(cur);
+}
 
 static void tick_cb(lv_timer_t *t)
 {
@@ -133,7 +158,7 @@ static void tick_cb(lv_timer_t *t)
     float dt = prev ? (now - prev) / 1000.f : 0.016f;
     prev = now;
     if (dt > 0.05f) dt = 0.05f;
-    int n = lib_count();
+    int n = lib_view_count();
     if (state == FLING) {
         pos += vel * dt;
         vel *= powf(0.04f, dt);                      /* fricción */
@@ -170,14 +195,20 @@ static void touch_cb(lv_event_t *e)
     if (!indev) return;
     lv_point_t p; lv_indev_get_point(indev, &p);
     uint32_t now = lv_tick_get();
-    int n = lib_count();
+    int n = lib_view_count();
     if (code == LV_EVENT_PRESSED) {
         press_pt = last_pt = p; press_ms = last_ms = now;
-        drag_start_pos = pos; vel = 0; moved = 0;
+        drag_start_pos = pos; vel = 0; moved = 0; axis = 0;
         state = DRAG;
     } else if (code == LV_EVENT_PRESSING && state == DRAG) {
-        int dx = p.x - press_pt.x;
-        if (abs(dx) > 8 || abs(p.y - press_pt.y) > 8) moved = 1;
+        int dx = p.x - press_pt.x, dy = p.y - press_pt.y;
+        if (abs(dx) > 8 || abs(dy) > 8) moved = 1;
+        if (!axis && (abs(dx) > 10 || abs(dy) > 10)) axis = dy > 0 && dy > abs(dx) ? 2 : 1;
+        if (axis == 2) {                             /* deslizar hacia abajo: abrir el filtro */
+            if (dy > 45) { snap_to((int)lroundf(pos)); filter_screen_open(); }
+            return;
+        }
+        if (axis != 1) return;
         float np = drag_start_pos - dx / PX_PER_ITEM;
         if (np < 0) np *= 0.35f;                     /* rebote en los extremos */
         if (np > n - 1) np = (n - 1) + (np - (n - 1)) * 0.35f;
@@ -194,7 +225,7 @@ static void touch_cb(lv_event_t *e)
             int idx = hit_index(&press_pt);
             if (idx >= 0 && idx == (int)lroundf(pos) && fabsf(idx - pos) < 0.3f) {
                 state = IDLE; pos = idx; layout();
-                tracklist_open(idx);
+                tracklist_open(lib_view_index(idx));
             } else if (idx >= 0) {
                 snap_to(idx);
             } else snap_to((int)lroundf(pos));
@@ -255,10 +286,19 @@ void coverflow_create(void)
     lv_obj_set_style_bg_color(arc, lv_color_hex(0xd8d8de), LV_PART_KNOB);
     lv_obj_set_style_pad_all(arc, 1, LV_PART_KNOB);
 
-    np_btn = lv_obj_create(scr);
+    /* fila superior: botón "reproduciendo" y la pastilla del filtro activo (tocarla quita el filtro) */
+    top_row = lv_obj_create(scr);
+    lv_obj_remove_style_all(top_row);
+    lv_obj_set_size(top_row, 260, 34);
+    lv_obj_align(top_row, LV_ALIGN_TOP_MID, 0, 16);
+    lv_obj_set_flex_flow(top_row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(top_row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(top_row, 8, 0);
+    lv_obj_clear_flag(top_row, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+
+    np_btn = lv_obj_create(top_row);
     lv_obj_remove_style_all(np_btn);
     lv_obj_set_size(np_btn, 34, 34);
-    lv_obj_align(np_btn, LV_ALIGN_TOP_MID, 0, 16);
     lv_obj_set_style_radius(np_btn, LV_RADIUS_CIRCLE, 0);
     lv_obj_set_style_bg_color(np_btn, lv_color_hex(0x2a2a32), 0);
     lv_obj_set_style_bg_opa(np_btn, LV_OPA_COVER, 0);
@@ -272,8 +312,38 @@ void coverflow_create(void)
     lv_obj_set_style_text_color(ic, lv_color_hex(0xf2c14e), 0);
     lv_obj_center(ic);
 
+    chip = lv_obj_create(top_row);
+    lv_obj_remove_style_all(chip);
+    lv_obj_set_size(chip, LV_SIZE_CONTENT, 30);
+    lv_obj_set_style_radius(chip, 15, 0);
+    lv_obj_set_style_bg_color(chip, lv_color_hex(0x2a2a32), 0);
+    lv_obj_set_style_bg_opa(chip, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(chip, lv_color_hex(0x44444e), LV_STATE_PRESSED);
+    lv_obj_set_style_pad_hor(chip, 12, 0);
+    lv_obj_set_style_pad_column(chip, 8, 0);
+    lv_obj_set_flex_flow(chip, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(chip, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_ext_click_area(chip, 8);
+    lv_obj_add_flag(chip, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_event_cb(chip, chip_clicked, LV_EVENT_CLICKED, NULL);
+    chip_lbl = lv_label_create(chip);
+    lv_label_set_long_mode(chip_lbl, LV_LABEL_LONG_DOT);
+    lv_obj_set_style_max_width(chip_lbl, 150, 0);
+    lv_obj_set_style_text_font(chip_lbl, font_small, 0);
+    lv_obj_set_style_text_color(chip_lbl, lv_color_hex(0xf2c14e), 0);
+    lv_obj_t *x = lv_label_create(chip);
+    lv_label_set_text(x, LV_SYMBOL_CLOSE);
+    lv_obj_set_style_text_font(x, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_color(x, lv_color_hex(0x9a9aa2), 0);
+
     lv_timer_create(tick_cb, 16, NULL);
     layout();
+}
+
+int coverflow_current(void)
+{
+    if (!lib_view_count()) return -1;
+    return lib_view_index(state == SNAP ? (int)target : (int)lroundf(clampf(pos, 0, lib_view_count() - 1)));
 }
 
 void coverflow_show(void)
@@ -290,8 +360,8 @@ void coverflow_step(int delta)
 void coverflow_activate(void)
 {
     if (state == DRAG) return;
-    int idx = state == SNAP ? (int)target : (int)lroundf(clampf(pos, 0, lib_count() - 1));
+    int idx = state == SNAP ? (int)target : (int)lroundf(clampf(pos, 0, lib_view_count() - 1));
     pos = idx; state = IDLE;
     layout();
-    tracklist_open(idx);
+    tracklist_open(lib_view_index(idx));
 }

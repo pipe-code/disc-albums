@@ -15,7 +15,7 @@ typedef struct {
 } track_t;
 
 typedef struct {
-    char *id, *album, *artist, *year, *folder;
+    char *id, *album, *artist, *year, *folder, *genre;
     int ntracks;
     int playlist;          /* 1 = playlist: sus pistas vienen de varios álbumes */
     track_t *tracks;       /* se carga al abrir el álbum */
@@ -28,8 +28,19 @@ int lib_count(void);
 album_t *lib_get(int i);
 extern const int cover_levels[4];   /* anchos: 168, 84, 42, 21 (alto siempre 168) */
 const lv_img_dsc_t *lib_cover(int i, int level);
-void lib_keep_covers(int center, int radius);
 const track_t *lib_tracks(int i, int *n);
+
+/* Filtro del carrusel: una "vista" con los índices de los álbumes que pasan el filtro.
+ * Las funciones lib_* de arriba usan siempre el índice real del álbum. */
+typedef enum { FILTER_NONE, FILTER_ARTIST, FILTER_GENRE } filter_kind;
+void lib_set_filter(filter_kind kind, const char *value);
+filter_kind lib_filter_kind(void);
+const char *lib_filter_value(void);
+int lib_view_count(void);
+int lib_view_index(int pos);          /* posición en el carrusel → índice real */
+int lib_view_find(int index);         /* índice real → posición en el carrusel (-1 si no está) */
+const char *lib_field(int i, filter_kind kind);   /* artista o género del álbum (NULL en playlists) */
+void lib_keep_view_covers(int center, int radius); /* center y radius en posiciones del carrusel */
 
 /* fonts */
 extern const lv_font_t *font_title, *font_body, *font_small, *font_list;
@@ -40,6 +51,13 @@ void coverflow_create(void);
 void coverflow_show(void);
 void coverflow_step(int delta);
 void coverflow_activate(void);
+
+/* filter_ui.c: panel para filtrar el carrusel (se abre deslizando hacia abajo) */
+void filter_screen_open(void);
+void filter_screen_close(void);
+int filter_screen_is_open(void);
+int coverflow_current(void);                    /* índice real del álbum del centro */
+void coverflow_refilter_keep(int keep_index);  /* el filtro cambió: rehacer el carrusel, quedándose en ese álbum si se puede */
 
 /* tracklist.c */
 void tracklist_open(int album_index);

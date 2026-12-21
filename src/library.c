@@ -4,10 +4,14 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 static char root_dir[512];
 static album_t *albums;
 static int nalbums;
+static int *view, nview;                 /* posiciones del carrusel → índices reales */
+static filter_kind fkind;
+static char fvalue[256];
 
 static char *dupstr(const char *s) { size_t n = strlen(s) + 1; char *d = malloc(n); memcpy(d, s, n); return d; }
 
@@ -36,8 +40,8 @@ int lib_load(const char *root)
     int cap = 128;
     albums = calloc(cap, sizeof *albums);
     while (fgets(line, sizeof line, f)) {
-        char *c[8];
-        int nc = split_tabs(line, c, 8);
+        char *c[9];
+        int nc = split_tabs(line, c, 9);
         if (nc < 6) continue;
         if (nalbums == cap) { cap *= 2; albums = realloc(albums, cap * sizeof *albums); }
         album_t *a = &albums[nalbums++];
@@ -45,8 +49,10 @@ int lib_load(const char *root)
         a->id = dupstr(c[0]); a->album = dupstr(c[1]); a->artist = dupstr(c[2]);
         a->year = dupstr(c[3]); a->folder = dupstr(c[4]); a->ntracks = atoi(c[5]);
         a->playlist = nc >= 8 && c[7][0] == 'P';
+        a->genre = dupstr(nc >= 9 ? c[8] : "");
     }
     fclose(f);
+    lib_set_filter(FILTER_NONE, NULL);
     return nalbums;
 }
 
@@ -86,11 +92,43 @@ const lv_img_dsc_t *lib_cover(int i, int level)
     return a->cover[level];
 }
 
-/* Mantiene en memoria solo las portadas cercanas a la posición actual. */
-void lib_keep_covers(int center, int radius)
+const char *lib_field(int i, filter_kind kind)
 {
+    album_t *a = lib_get(i);
+    if (!a || a->playlist) return NULL;
+    const char *v = kind == FILTER_ARTIST ? a->artist : kind == FILTER_GENRE ? a->genre : NULL;
+    return v && v[0] ? v : NULL;
+}
+
+void lib_set_filter(filter_kind kind, const char *value)
+{
+    fkind = value && value[0] ? kind : FILTER_NONE;
+    snprintf(fvalue, sizeof fvalue, "%s", fkind ? value : "");
+    free(view);
+    view = malloc((nalbums ? nalbums : 1) * sizeof *view);
+    nview = 0;
     for (int i = 0; i < nalbums; i++) {
-        if (i >= center - radius && i <= center + radius) continue;
+        const char *v = lib_field(i, fkind);
+        if (fkind == FILTER_NONE || (v && !strcasecmp(v, fvalue))) view[nview++] = i;
+    }
+}
+
+filter_kind lib_filter_kind(void) { return fkind; }
+const char *lib_filter_value(void) { return fvalue; }
+int lib_view_count(void) { return nview; }
+int lib_view_index(int pos) { return pos >= 0 && pos < nview ? view[pos] : -1; }
+int lib_view_find(int index) { for (int p = 0; p < nview; p++) if (view[p] == index) return p; return -1; }
+
+/* Mantiene en memoria solo las portadas cercanas a la posición actual del carrusel. */
+void lib_keep_view_covers(int center, int radius)
+{
+    static unsigned char *keep;
+    static int keep_cap;
+    if (keep_cap < nalbums) { keep = realloc(keep, nalbums); keep_cap = nalbums; }
+    memset(keep, 0, nalbums);
+    for (int p = center - radius; p <= center + radius; p++) if (p >= 0 && p < nview) keep[view[p]] = 1;
+    for (int i = 0; i < nalbums; i++) {
+        if (keep[i]) continue;
         for (int l = 0; l < 4; l++) {
             lv_img_dsc_t *c = albums[i].cover[l];
             if (!c) continue;

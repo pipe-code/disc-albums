@@ -14,6 +14,7 @@ A third-party app for the **FiiO SNOWSKY DISC** (firmware V2.73 or later) to bro
 ## Features
 
 - **Cover carousel** — the selected album in the center, the rest stacked on both sides like discs seen edge-on. Alphabetical order, drag with inertia, tap a disc to jump to it.
+- **Filter** — swipe down on the carousel to show only one artist or genre (from the `GENRE` tag). Tap the pill at the top to clear it.
 - **Track list** — song titles of the album, or title and artist for playlists. Double albums are split by disc.
 - **Playlists** — `.m3u8` files in `Music/Playlists` appear as discs at the start of the carousel, using a same-name `.jpg` as cover.
 - **Player with three views** (swipe sideways):

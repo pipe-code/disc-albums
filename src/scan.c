@@ -1,7 +1,7 @@
 /* Escáner de la biblioteca: recorre la carpeta de música, lee las etiquetas y la portada incrustada
  * de cada FLAC (sin librerías externas: solo los bloques de metadatos del inicio del archivo)
  * y deja una caché lista para la interfaz:
- *   cache/albums.tsv            id, álbum, artista, año, carpeta, n.º de pistas, firma (ordenado alfabéticamente)
+ *   cache/albums.tsv            id, álbum, artista, año, carpeta, n.º de pistas, firma, tipo (P/A), género (ordenado alfabéticamente)
  *   cache/tracks/<id>.tsv       disco, pista, título, duración, archivo
  *   cache/covers/<id>.bin       portada 168×168 (formato .bin de LVGL 8, 32 bits)
  *   cache/covers/<id>_sNN.bin   la misma portada aplastada a lo ancho (84, 42 y 21 px)
@@ -21,14 +21,14 @@
 #include <sys/stat.h>
 
 #define MAX_ALBUMS 4096
-#define CACHE_VERSION "3"     /* subirlo obliga a releer todo (p. ej. tras corregir el lector de etiquetas) */
+#define CACHE_VERSION "4"     /* subirlo obliga a releer todo (p. ej. tras corregir el lector de etiquetas) */
 #define MAX_TRACKS 512
 
 typedef struct {
     char *folder;          /* relativa a la raíz de música */
     char id[9];
     char sig[40];
-    char *album, *artist, *year;
+    char *album, *artist, *year, *genre;
     int ntracks;
     char *sortkey;
     int reused;
@@ -89,7 +89,7 @@ static char *make_sortkey(const char *s)
 /* ---------- lectura de metadatos FLAC ---------- */
 
 typedef struct {
-    char title[256], artist[256], albumartist[256], album[256], date[32];
+    char title[256], artist[256], albumartist[256], album[256], date[32], genre[64];
     int track, disc;
     uint32_t seconds;
     uint8_t *pic; uint32_t pic_len; int pic_type;
@@ -124,6 +124,7 @@ static void parse_comments(flac_info *fi, const uint8_t *b, uint32_t len)
             else if (K("ARTIST")) set_field(fi->artist, sizeof fi->artist, v, vlen);
             else if (K("ALBUMARTIST") || K("ALBUM ARTIST")) set_field(fi->albumartist, sizeof fi->albumartist, v, vlen);
             else if (K("ALBUM")) set_field(fi->album, sizeof fi->album, v, vlen);
+            else if (K("GENRE")) set_field(fi->genre, sizeof fi->genre, v, vlen);
             else if (K("DATE") || K("YEAR")) set_field(fi->date, sizeof fi->date, v, vlen);
             else if ((K("TRACKNUMBER") && !fi->track) || (K("DISCNUMBER") && !fi->disc)) {
                 /* el valor no termina en 0: copiarlo acotado antes de convertir
@@ -429,14 +430,15 @@ static void reuse_previous(void)
     FILE *vf = fopen(path, "r");
     if (vf) { if (!fgets(ver, sizeof ver, vf)) ver[0] = 0; fclose(vf); }
     ver[strcspn(ver, "\r\n")] = 0;
-    if (strcmp(ver, CACHE_VERSION) != 0) return;     /* caché de otra versión: releer todo */
+    /* caché de otra versión: releer todo. La 3 solo no tenía el género: se reutiliza y se lee el género aparte. */
+    if (strcmp(ver, CACHE_VERSION) != 0 && strcmp(ver, "3") != 0) return;
     snprintf(path, sizeof path, "%s/albums.tsv", cache_root);
     FILE *f = fopen(path, "r");
     if (!f) return;
     while (fgets(line, sizeof line, f)) {
         line[strcspn(line, "\r\n")] = 0;
-        char *c[7]; int n = 0; char *p = line;
-        while (n < 7) { c[n++] = p; char *t = strchr(p, '\t'); if (!t) break; *t = 0; p = t + 1; }
+        char *c[9]; int n = 0; char *p = line;
+        while (n < 9) { c[n++] = p; char *t = strchr(p, '\t'); if (!t) break; *t = 0; p = t + 1; }
         if (n < 7) continue;
         for (int i = 0; i < nalbums; i++) {
             scan_album *a = &albums[i];
@@ -447,11 +449,32 @@ static void reuse_previous(void)
                 if (stat(cp, &st) != 0) break;
                 a->album = xstrdup(c[1]); a->artist = xstrdup(c[2]); a->year = xstrdup(c[3]);
                 a->ntracks = atoi(c[5]); a->reused = 1;
+                a->genre = n >= 9 ? xstrdup(c[8]) : NULL;      /* NULL: falta leerlo (caché v3) */
                 break;
             }
         }
     }
     fclose(f);
+}
+
+/* género de un álbum reutilizado de una caché sin esa columna: basta con las etiquetas del primer FLAC */
+static void read_genre(scan_album *a)
+{
+    char dir[1200], path[1500];
+    snprintf(dir, sizeof dir, "%s/%s", music_root, a->folder);
+    char **files; int n = list_flacs(dir, &files);
+    flac_info fi;
+    a->genre = NULL;
+    for (int i = 0; i < n; i++) {
+        if (!a->genre) {
+            snprintf(path, sizeof path, "%s/%s", dir, files[i]);
+            if (read_flac(path, &fi, 0) == 0 && fi.genre[0]) a->genre = xstrdup(fi.genre);
+            free(fi.pic);
+        }
+        free(files[i]);
+    }
+    free(files);
+    if (!a->genre) a->genre = xstrdup("");
 }
 
 static void scan_one(scan_album *a)
@@ -461,7 +484,7 @@ static void scan_one(scan_album *a)
     char **files; int n = list_flacs(dir, &files);
     scan_track *t = calloc(n ? n : 1, sizeof *t);
     flac_info fi; uint8_t *pic = NULL; uint32_t pic_len = 0;
-    char album[256] = "", artist[256] = "", year[8] = "";
+    char album[256] = "", artist[256] = "", year[8] = "", genre[64] = "";
     for (int i = 0; i < n; i++) {
         snprintf(path, sizeof path, "%s/%s", dir, files[i]);
         if (read_flac(path, &fi, pic == NULL) != 0) memset(&fi, 0, sizeof fi);
@@ -470,6 +493,7 @@ static void scan_one(scan_album *a)
         if (!album[0] && fi.album[0]) snprintf(album, sizeof album, "%s", fi.album);
         if (!artist[0]) snprintf(artist, sizeof artist, "%s", fi.albumartist[0] ? fi.albumartist : fi.artist);
         if (!year[0] && fi.date[0]) snprintf(year, sizeof year, "%.4s", fi.date);
+        if (!genre[0] && fi.genre[0]) snprintf(genre, sizeof genre, "%s", fi.genre);
         t[i].disc = fi.disc ? fi.disc : 1;
         t[i].track = fi.track ? fi.track : i + 1;
         t[i].secs = fi.seconds;
@@ -496,7 +520,7 @@ static void scan_one(scan_album *a)
     const char *dash = strstr(base, " - ");
     if (!album[0]) snprintf(album, sizeof album, "%s", dash ? dash + 3 : base);
     if (!artist[0] && dash) snprintf(artist, sizeof artist, "%.*s", (int)(dash - base), base);
-    a->album = xstrdup(album); a->artist = xstrdup(artist); a->year = xstrdup(year);
+    a->album = xstrdup(album); a->artist = xstrdup(artist); a->year = xstrdup(year); a->genre = xstrdup(genre);
     a->ntracks = n;
     for (int i = 0; i < n; i++) { free(t[i].title); free(t[i].file); free(t[i].artist); }
     free(t); free(files);
@@ -648,7 +672,7 @@ static void scan_playlist(scan_album *a)
         const char *b = strrchr(a->plfile, '/'); snprintf(name, sizeof name, "%s", b ? b + 1 : a->plfile);
         char *x = strrchr(name, '.'); if (x) *x = 0;
     }
-    a->album = xstrdup(name); a->artist = xstrdup("Playlist"); a->year = xstrdup("");
+    a->album = xstrdup(name); a->artist = xstrdup("Playlist"); a->year = xstrdup(""); a->genre = xstrdup("");
     a->ntracks = n;
     for (int i = 0; i < n; i++) { free(t[i].title); free(t[i].file); free(t[i].artist); }
     free(t);
@@ -684,6 +708,7 @@ int scan_library(const char *music, const char *cache, scan_progress_fn progress
         done++;
     }
     if (progress) progress(done, todo, NULL, ud);
+    for (int i = 0; i < nalbums; i++) if (!albums[i].genre) read_genre(&albums[i]);
     for (int i = 0; i < nalbums; i++) {
         char *k = make_sortkey(albums[i].album);
         if (albums[i].playlist) {                      /* las playlists van primero en el carrusel */
@@ -696,8 +721,8 @@ int scan_library(const char *music, const char *cache, scan_progress_fn progress
     FILE *f = fopen(p, "w");
     for (int i = 0; f && i < nalbums; i++) {
         scan_album *a = &albums[i];
-        fprintf(f, "%s\t%s\t%s\t%s\t%s\t%d\t%s\t%s\n", a->id, a->album, a->artist, a->year, a->folder, a->ntracks, a->sig,
-                a->playlist ? "P" : "A");
+        fprintf(f, "%s\t%s\t%s\t%s\t%s\t%d\t%s\t%s\t%s\n", a->id, a->album, a->artist, a->year, a->folder, a->ntracks, a->sig,
+                a->playlist ? "P" : "A", a->genre ? a->genre : "");
     }
     if (f) fclose(f);
     char fin[1100]; snprintf(fin, sizeof fin, "%s/albums.tsv", cache);
@@ -708,7 +733,7 @@ int scan_library(const char *music, const char *cache, scan_progress_fn progress
     int total = nalbums;
     for (int i = 0; i < nalbums; i++) {
         scan_album *a = &albums[i];
-        free(a->folder); free(a->album); free(a->artist); free(a->year); free(a->sortkey); free(a->plfile);
+        free(a->folder); free(a->album); free(a->artist); free(a->year); free(a->genre); free(a->sortkey); free(a->plfile);
     }
     free(albums); albums = NULL;
     return total;
