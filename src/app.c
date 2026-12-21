@@ -184,6 +184,7 @@ void app_create_scanning(const char *music_root, const char *cache_dir)
     snprintf(settings, sizeof settings, "%s/settings.txt", cache_dir);
     i18n_init(settings);
     player_init(music_root, settings);
+    lock_init();
 
     sc.scr = lv_obj_create(NULL);
     lv_obj_set_style_bg_color(sc.scr, lv_color_black(), 0);

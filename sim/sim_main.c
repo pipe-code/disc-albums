@@ -122,7 +122,7 @@ int main(int argc, char **argv)
                 case SDLK_s: save_png("captura.ppm"); break;
                 case SDLK_SPACE: app_play_key(); break;
                 case SDLK_p:
-                    if (!sim_screen_off) { lock_activate(); sim_screen_off = 1; } else sim_screen_off = 0;
+                    if (!sim_screen_off) { lock_activate(); sim_screen_off = 1; } else { sim_screen_off = 0; lock_wake(); }
                     dirty = 1; break;
                 case SDLK_EQUALS: case SDLK_PLUS: app_volume_step(2); break;
                 case SDLK_MINUS: app_volume_step(-2); break;
@@ -146,7 +146,7 @@ int main(int argc, char **argv)
             else if (!strcmp(sc, "key:esc")) tracklist_back();
             else if (!strncmp(sc, "shot:", 5)) save_png(sc + 5);
             else if (!strcmp(sc, "key:play")) app_play_key();
-            else if (!strcmp(sc, "key:power")) { if (!sim_screen_off) { lock_activate(); sim_screen_off = 1; } else sim_screen_off = 0; dirty = 1; }
+            else if (!strcmp(sc, "key:power")) { if (!sim_screen_off) { lock_activate(); sim_screen_off = 1; } else { sim_screen_off = 0; lock_wake(); } dirty = 1; }
             else if (!strcmp(sc, "key:vol+")) app_volume_step(5);
             else if (!strcmp(sc, "quit")) running = 0;
             sc = end ? end + 1 : NULL;

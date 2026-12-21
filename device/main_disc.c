@@ -114,7 +114,7 @@ static void poll_keys(int fd)
         switch (code) {
         case 259: case 265:                               /* encendido corto (el driver alterna estos dos códigos) */
             if (!screen_off) { lock_activate(); lv_refr_now(NULL); set_screen(0); }   /* apagar: deja lista la de bloqueo */
-            else set_screen(1);                           /* encender: se ve el GIF de bloqueo */
+            else { set_screen(1); lock_wake(); }          /* encender: se ve el GIF de bloqueo */
             break;
         case 251: app_volume_step(2); break;              /* Vol + corto */
         case 252: app_volume_step(-2); break;             /* Vol − corto */

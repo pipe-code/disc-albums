@@ -67,7 +67,9 @@ void output_screen_close(void);
 int output_screen_is_open(void);
 
 /* lockscreen.c */
+void lock_init(void);         /* al abrir la app: busca el GIF una vez */
 void lock_activate(void);     /* al apagar la pantalla */
+void lock_wake(void);         /* al encender la pantalla */
 void lock_dismiss(void);
 int lock_is_active(void);
 
