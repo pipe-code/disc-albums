@@ -106,6 +106,26 @@ static void close_pcm(void)
     pcm_rate = 0;
 }
 
+/* filtro digital y DRE elegidos en el reproductor original (-1 = no se pudo leer) */
+static int stock_filter = -1, stock_dre = -1;
+
+static void read_stock_config(void)
+{
+    FILE *q = popen("sqlite3 -readonly -header -separator '|' /usr/data/fiio/db/sysconfig.db "
+                    "'SELECT FILTER_TYPE, DRE_STATUS FROM SYSCONFIG LIMIT 1' 2>/dev/null", "r");
+    char head[256] = "", row[256] = "";
+    if (!q) return;
+    if (!fgets(head, sizeof head, q)) head[0] = 0;
+    if (!fgets(row, sizeof row, q)) row[0] = 0;
+    pclose(q);
+    int f, d;
+    if (sscanf(row, "%d|%d", &f, &d) == 2) {
+        if (f >= 0 && f <= 5) stock_filter = f;
+        if (d == 0 || d == 1) stock_dre = d;
+    }
+    printf("filtro del original: %d, DRE: %d\n", stock_filter, stock_dre);
+}
+
 /* deja el DAC y el PCM listos a la frecuencia pedida */
 static int output_for_rate(unsigned int rate, int vol)
 {
@@ -117,6 +137,9 @@ static int output_for_rate(unsigned int rate, int vol)
     close_pcm();
     disc_hw_audio_set_mute(dac, 1);
     if (disc_hw_audio_set_rate(dac, rate) != 0) return -1;
+    /* el filtro se cambia con el PCM cerrado (lo pide el SDK) */
+    if (stock_filter >= 0) disc_hw_audio_set_filter(dac, (disc_hw_dac_filter)stock_filter);
+    if (stock_dre >= 0) disc_hw_audio_set_dre(dac, stock_dre);
     disc_hw_audio_set_attenuation(dac, attenuation(vol), attenuation(vol));
     struct pcm_config cfg = {
         /* ~500 ms de búfer (25 periodos de 20 ms): aguanta pausas de la interfaz sin quedarse sin audio */
@@ -203,13 +226,13 @@ static int play_current(void)
         pthread_mutex_lock(&mu);
         if (quit || req_track >= 0) {
             pthread_mutex_unlock(&mu);
-            if (pcm) { disc_hw_audio_set_mute(dac, 1); pcm_stop(pcm); }   /* descartar lo que quedaba en el búfer */
+            if (pcm) { disc_hw_audio_set_mute(dac, 1); close_pcm(); }     /* descartar el búfer: se reabre limpio */
             result = 0; break;
         }
         if (req_seek >= 0) {                                   /* adelantar/atrasar */
             int s = req_seek; req_seek = -1; info.pos = s; info.pos_ms = s * 1000;
             pthread_mutex_unlock(&mu);
-            if (pcm) { disc_hw_audio_set_mute(dac, 1); pcm_stop(pcm); pcm_prepare(pcm); disc_hw_audio_set_mute(dac, 0); }
+            if (pcm) { disc_hw_audio_set_mute(dac, 1); close_pcm(); }     /* se reabre limpio en la próxima escritura */
             seek_to(h, s);
             frames = (uint64_t)s * rate;
             guard_t0 = mono_ms(); guard_f0 = frames;
@@ -222,11 +245,9 @@ static int play_current(void)
         }
         if (info.state == PL_PAUSED) {                         /* pausa sin chasquidos */
             disc_hw_audio_set_mute(dac, 1);
-            if (pcm) pcm_stop(pcm);
+            close_pcm();                                       /* al reanudar se abre de nuevo */
             while (info.state == PL_PAUSED && !quit && req_track < 0 && req_seek < 0) pthread_cond_wait(&cv, &mu);
             pthread_mutex_unlock(&mu);
-            if (pcm) pcm_prepare(pcm);
-            disc_hw_audio_set_mute(dac, 0);
             guard_t0 = mono_ms(); guard_f0 = frames;
             continue;
         }
@@ -293,6 +314,7 @@ static void *worker(void *arg)
         while (fgets(line, sizeof line, q)) printf("  %s", line);
         pclose(q);
     }
+    read_stock_config();
     int have_dec = load_decoder() == 0, consecutive_errors = 0;
     printf("decodificador FiiO: %s\n", have_dec ? "ok" : "NO disponible");
     pthread_mutex_lock(&mu);

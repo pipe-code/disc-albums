@@ -111,7 +111,7 @@ static void poll_keys(int fd)
         if (value == 0) { if (vol_pending.code == code) vol_pending.released = 1; continue; }   /* soltar */
         if (value != 1) continue;                         /* repeticiones del driver: se ignoran */
         switch (code) {
-        case 259:                                         /* encendido corto */
+        case 259: case 265:                               /* encendido corto (el driver alterna estos dos códigos) */
             if (!screen_off) { lock_activate(); lv_refr_now(NULL); set_screen(0); }   /* apagar: deja lista la de bloqueo */
             else set_screen(1);                           /* encender: se ve el GIF de bloqueo */
             break;

@@ -30,6 +30,8 @@ int i18n_lang(void) { return lang; }
 static int from_code(const char *v)
 {
     while (*v == ' ' || *v == '"') v++;
+    /* el Disc guarda el idioma como número; 5 = español (comprobado en un Disc en español) */
+    if (*v >= '0' && *v <= '9') return atoi(v) == 5 ? 1 : -1;
     if (!strncasecmp(v, "es", 2) || !strncasecmp(v, "spa", 3)) return 1;
     if (!strncasecmp(v, "en", 2)) return 0;
     return -1;
