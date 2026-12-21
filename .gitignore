@@ -1,0 +1,16 @@
+# SDK oficial de FiiO: se clona aparte (ver README)
+/sdk/
+
+# compilados
+/sim/build/
+/sim/disc_albums
+/device/build/
+
+# datos locales del simulador (portadas y biblioteca personal)
+/sim/data/
+/sim/cache_sd/
+/sim/*.log
+*.ppm
+
+.DS_Store
+/sim/cache/

@@ -1,0 +1,178 @@
+/* Arranque en el Snowsky Disc: framebuffer 360×360 (rotado 180°), táctil cst816t y botones físicos.
+ * - Botón de encendido (pulsación corta): apaga/enciende la pantalla.
+ * - Volumen +/− (corto): volumen de 2 en 2, con indicador en pantalla.
+ * - Volumen +/− (largo o doble): canción siguiente/anterior.
+ * - Play (corto): pausa/reanudar; largo o doble: siguiente canción.
+ * - Mantener el encendido ~3 s: el firmware cierra la app y vuelve al sistema original.
+ * La biblioteca se lee de la tarjeta (/tmp/sdcard/Music o /tmp/sdcard) y la caché queda junto a la app. */
+#include "app.h"
+#include "player.h"
+#include "disc_hw.h"
+#include "fbdev.h"
+#include "evdev.h"
+
+#include <fcntl.h>
+#include <glob.h>
+#include <libgen.h>
+#include <limits.h>
+#include <linux/fb.h>
+#include <linux/input.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/ioctl.h>
+#include <sys/stat.h>
+#include <time.h>
+#include <unistd.h>
+
+#define TOUCH_NAME "cst816t"
+#define TF_ROOT "/tmp/sdcard"
+
+static lv_color_t pixels[SCREEN_SIZE * SCREEN_SIZE];
+static volatile sig_atomic_t exiting;
+static int screen_off;
+static unsigned int saved_brightness = 60;
+
+static void on_signal(int s) { (void)s; exiting = 1; }
+
+static uint32_t now_ms(void)
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (uint32_t)((uint64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000);
+}
+
+static int open_touch(void)
+{
+    glob_t g = {0};
+    int ok = 0;
+    if (glob("/dev/input/event*", 0, NULL, &g) == 0) {
+        for (size_t i = 0; i < g.gl_pathc && !ok; i++) {
+            char name[64] = {0};
+            int fd = open(g.gl_pathv[i], O_RDONLY | O_CLOEXEC);
+            if (fd < 0) continue;
+            int r = ioctl(fd, EVIOCGNAME(sizeof name - 1), name);
+            close(fd);
+            if (r > 0 && strcmp(name, TOUCH_NAME) == 0) ok = evdev_set_file(g.gl_pathv[i]);
+        }
+    }
+    globfree(&g);
+    return ok;
+}
+
+static void read_touch(lv_indev_drv_t *drv, lv_indev_data_t *data)
+{
+    data->continue_reading = evdev_read(drv, data);
+    if (screen_off) data->state = LV_INDEV_STATE_RELEASED;
+    else app_touch_filter(data, 1);
+}
+
+static void set_screen(int on)
+{
+    if (on == !screen_off) return;
+    if (!on) {
+        disc_hw_backlight_get(&saved_brightness);
+        if (saved_brightness < 5) saved_brightness = 60;
+        disc_hw_touch_set_awake(0);
+        disc_hw_screen_set(0);
+        screen_off = 1;
+    } else {
+        disc_hw_screen_set(saved_brightness);
+        disc_hw_touch_set_awake(1);
+        screen_off = 0;
+        lv_obj_invalidate(lv_scr_act());
+    }
+}
+
+/* Códigos crudos del driver (tabla de libdisc_hw): el primero de cada botón es la pulsación corta;
+ * los otros dos son pulsación larga y doble. Encendido largo lo maneja el firmware (salir). */
+static void poll_keys(int fd)
+{
+    unsigned int code; int value;
+    while (fd >= 0 && disc_hw_keys_read(fd, &code, &value) == 1) {
+        printf("tecla %u valor %d\n", code, value);
+        if (value != 1) continue;                         /* solo al presionar */
+        switch (code) {
+        case 259:                                         /* encendido corto */
+            if (!screen_off) { lock_activate(); lv_refr_now(NULL); set_screen(0); }   /* apagar: deja lista la de bloqueo */
+            else set_screen(1);                           /* encender: se ve el GIF de bloqueo */
+            break;
+        case 251: app_volume_step(2); break;              /* Vol + corto */
+        case 252: app_volume_step(-2); break;             /* Vol − corto */
+        case 263: case 266: player_next(); break;         /* Vol + largo/doble: siguiente */
+        case 262: case 267: player_prev(); break;         /* Vol − largo/doble: anterior */
+        case 250: app_play_key(); break;                  /* Play corto: pausa/reanudar */
+        case 268: case 269: player_next(); break;         /* Play largo/doble: siguiente */
+        default: break;
+        }
+    }
+}
+
+int main(void)
+{
+    signal(SIGTERM, on_signal);
+    signal(SIGINT, on_signal);
+
+    /* rutas: la caché vive junto al ejecutable, en la tarjeta */
+    char exe[PATH_MAX] = {0}, appdir[PATH_MAX], cache[PATH_MAX + 16], music[PATH_MAX];
+    if (readlink("/proc/self/exe", exe, sizeof exe - 1) <= 0) strcpy(exe, "./disc_albums");
+    snprintf(appdir, sizeof appdir, "%s", dirname(exe));
+    snprintf(cache, sizeof cache, "%s/cache", appdir);
+    char logp[PATH_MAX + 16];
+    snprintf(logp, sizeof logp, "%s/log.txt", appdir);
+    if (freopen(logp, "w", stderr)) setvbuf(stderr, NULL, _IOLBF, 0);   /* diagnóstico en la tarjeta */
+    dup2(fileno(stderr), fileno(stdout));
+    setvbuf(stdout, NULL, _IOLBF, 0);
+    struct stat st;
+    snprintf(music, sizeof music, "%s", stat(TF_ROOT "/Music", &st) == 0 ? TF_ROOT "/Music" : TF_ROOT);
+
+    int fb = open("/dev/fb0", O_RDWR | O_CLOEXEC);
+    struct fb_var_screeninfo original;
+    if (fb < 0 || ioctl(fb, FBIOGET_VSCREENINFO, &original) < 0) { perror("fb0"); return 1; }
+    if (!open_touch()) { fprintf(stderr, "No se encontró el táctil\n"); return 1; }
+
+    lv_init();
+    fbdev_init();
+    if (!fbdev_is_ready()) { fprintf(stderr, "framebuffer no disponible\n"); return 1; }
+
+    static lv_disp_draw_buf_t db;
+    lv_disp_draw_buf_init(&db, pixels, NULL, SCREEN_SIZE * SCREEN_SIZE);
+    static lv_disp_drv_t dd;
+    lv_disp_drv_init(&dd);
+    dd.draw_buf = &db;
+    dd.flush_cb = fbdev_flush;
+    dd.hor_res = dd.ver_res = SCREEN_SIZE;
+    dd.rotated = LV_DISP_ROT_180;
+    dd.sw_rotate = 1;
+    lv_disp_drv_register(&dd);
+
+    static lv_indev_drv_t id;
+    lv_indev_drv_init(&id);
+    id.type = LV_INDEV_TYPE_POINTER;
+    id.read_cb = read_touch;
+    lv_indev_drv_register(&id);
+
+    printf("Música: %s\nCaché: %s\n", music, cache);
+    app_create_scanning(music, cache);
+
+    int keys = disc_hw_keys_open();
+    uint32_t prev = now_ms();
+    while (!exiting && !app_exit_requested() && fbdev_is_ready()) {
+        uint32_t t = now_ms();
+        lv_tick_inc(t - prev);
+        prev = t;
+        poll_keys(keys);
+        if (!screen_off) lv_timer_handler();
+        usleep(5000);
+    }
+
+    player_shutdown();                 /* cierra el PCM y luego la sesión del DAC */
+    if (keys >= 0) close(keys);
+    set_screen(1);
+    evdev_close();
+    fbdev_exit();
+    ioctl(fb, FBIOPAN_DISPLAY, &original);
+    close(fb);
+    return 0;
+}
