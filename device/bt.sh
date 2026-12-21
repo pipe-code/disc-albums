@@ -102,8 +102,13 @@ connect() {
             ctl 3 trust "$a" >&2
         fi
         say STATE connecting
-        ctl 15 connect "$a" >&2
-        connected "$a" || { say ERR connect; say STATE idle; return; }
+        # un parlante dormido o cambiando de entrada responde "Host is down": se reintenta un par de veces
+        n=0
+        until ctl 15 connect "$a" >&2; connected "$a"; do
+            n=$((n + 1))
+            [ "$n" -ge 3 ] && { say ERR connect; say STATE idle; return; }
+            sleep 2
+        done
     fi
     say LINK "$a"
     say STATE idle

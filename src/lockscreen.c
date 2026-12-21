@@ -31,9 +31,28 @@ static void tf_root(char *out, size_t n)
     if (l >= 6 && !strcmp(out + l - 6, "/Music")) out[l - 6] = 0;
 }
 
+/* Diagnóstico (solo lectura): dónde guarda el Disc el GIF elegido. Se registra una vez en log.txt. */
+static void log_lock_config(void)
+{
+    static int done;
+    if (done) return;
+    done = 1;
+    FILE *q = popen(
+        "for d in /usr/data/fiio/db/*.db; do echo \"== $d: $(sqlite3 -readonly \"$d\" .tables 2>&1 | tr -s ' \\n' ' ')\"; done; "
+        "for d in /usr/data/fiio/db/*.db; do sqlite3 -readonly \"$d\" .dump 2>/dev/null | grep -i -E 'customcover|[.]gif' | head -5; done; "
+        "grep -rIl -i -E 'customcover|[.]gif' /usr/data/fiio /usr/project/config 2>/dev/null | head -10; "
+        "find /usr/data -maxdepth 4 -iname '*.gif' 2>/dev/null | head -10", "r");
+    if (!q) return;
+    char line[512];
+    printf("config de pantalla de bloqueo:\n");
+    while (fgets(line, sizeof line, q)) printf("  %s", line);
+    pclose(q);
+}
+
 static void find_lock_image(void)
 {
     char root[512], dir[600];
+    log_lock_config();
     tf_root(root, sizeof root);
     snprintf(dir, sizeof dir, "%s/CustomCover", root);
     gif_path[0] = 0;
@@ -101,7 +120,10 @@ static void lock_cb(lv_event_t *e)
 /* Se llama al apagar la pantalla: deja lista la pantalla de bloqueo para cuando se encienda. */
 void lock_activate(void)
 {
-    if (!gif_path[0]) find_lock_image();
+    char before[sizeof gif_path];
+    snprintf(before, sizeof before, "%s", gif_path);
+    find_lock_image();                                      /* cada vez: el usuario puede haberlo cambiado */
+    if (gif && strcmp(before, gif_path)) { lv_obj_del(gif); gif = NULL; }
     if (!lock) {
         lock = lv_obj_create(lv_layer_top());
         lv_obj_remove_style_all(lock);
