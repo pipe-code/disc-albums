@@ -6,6 +6,7 @@
  * La biblioteca se lee de la tarjeta (/tmp/sdcard/Music o /tmp/sdcard) y la caché queda junto a la app. */
 #include "app.h"
 #include "player.h"
+#include "bt.h"
 #include "disc_hw.h"
 #include "fbdev.h"
 #include "evdev.h"
@@ -178,6 +179,7 @@ int main(void)
 #define APP_VERSION "dev"
 #endif
     printf("Disc Albums %s\nMúsica: %s\nCaché: %s\n", APP_VERSION, music, cache);
+    bt_init(appdir);
     app_create_scanning(music, cache);
 
     int keys = disc_hw_keys_open();
@@ -192,6 +194,7 @@ int main(void)
         usleep(5000);
     }
 
+    bt_stop();                         /* apaga el Bluetooth que encendió la app */
     player_shutdown();                 /* cierra el PCM y luego la sesión del DAC */
     if (keys >= 0) close(keys);
     set_screen(1);

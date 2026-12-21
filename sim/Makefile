@@ -7,7 +7,7 @@ LDLIBS  := $(shell pkg-config --libs freetype2 sdl2) -lm -lpthread
 
 LV_SRC  := $(shell find $(LVGL)/src -name '*.c')
 LV_OBJ  := $(patsubst $(LVGL)/src/%.c,build/lvgl/%.o,$(LV_SRC))
-APP_SRC := $(wildcard ../src/*.c) sim_main.c player_sim.c
+APP_SRC := $(wildcard ../src/*.c) sim_main.c player_sim.c bt_sim.c
 APP_OBJ := $(patsubst %.c,build/app/%.o,$(notdir $(APP_SRC)))
 
 disc_albums: $(LV_OBJ) $(APP_OBJ)
@@ -22,6 +22,10 @@ build/app/%.o: ../src/%.c ../src/app.h
 	$(CC) $(CFLAGS) -Wall -Wno-unused-parameter -c $< -o $@
 
 build/app/player_sim.o: player_sim.c ../src/app.h ../src/player.h
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -Wall -c $< -o $@
+
+build/app/bt_sim.o: bt_sim.c ../src/bt.h
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -Wall -c $< -o $@
 

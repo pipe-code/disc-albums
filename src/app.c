@@ -277,6 +277,7 @@ void app_back(void)
 {
     if (lock_is_active()) lock_dismiss();
     else if (exit_dlg) close_exit_dialog();
+    else if (output_screen_is_open()) output_screen_close();
     else if (nowplaying_is_open()) nowplaying_back();
     else if (tracklist_is_open()) tracklist_back();
     else show_exit_dialog();

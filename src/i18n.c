@@ -22,6 +22,21 @@ static const char *const strings[S_COUNT][2] = {
     [S_DISC_N]         = { "DISC %d",                    "DISCO %d" },
     [S_NO_LYRICS]      = { "No lyrics",                  "Sin letra" },
     [S_SWIPE_BACK]     = { "Swipe to return",            "Desliza para volver" },
+    [S_OUT_TITLE]      = { "Audio output",               "Salida de audio" },
+    [S_OUT_WIRED]      = { "Headphones (wired)",         "Audífonos (cable)" },
+    [S_OUT_WIRED_SHORT]= { "Wired",                      "Cable" },
+    [S_BT_STARTING]    = { "Turning on Bluetooth…",      "Encendiendo Bluetooth…" },
+    [S_BT_SEARCHING]   = { "Searching…",                 "Buscando…" },
+    [S_BT_TAP]         = { "Tap a device to connect",    "Toca un dispositivo para conectar" },
+    [S_BT_PAIRING]     = { "Pairing…",                   "Emparejando…" },
+    [S_BT_CONNECTING]  = { "Connecting…",                "Conectando…" },
+    [S_BT_CONNECTED]   = { "Connected",                  "Conectado" },
+    [S_BT_PAIRED]      = { "Paired",                     "Emparejado" },
+    [S_BT_ERR_PAIR]    = { "Couldn't pair. Is it in pairing mode?", "No se pudo emparejar. ¿Está en modo de emparejamiento?" },
+    [S_BT_ERR_CONNECT] = { "Couldn't connect",           "No se pudo conectar" },
+    [S_BT_UNAVAILABLE] = { "Bluetooth unavailable",      "Bluetooth no disponible" },
+    [S_BT_NONE]        = { "No devices found",           "No se encontraron dispositivos" },
+    [S_BT_RESCAN]      = { "Search again",               "Buscar de nuevo" },
 };
 
 const char *tr(str_id id) { return (id >= 0 && id < S_COUNT) ? strings[id][lang] : ""; }

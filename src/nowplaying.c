@@ -8,6 +8,8 @@
 #include "i18n.h"
 #include "player.h"
 #include "scan.h"
+#include "bt.h"
+#include "i18n.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -25,6 +27,8 @@
 static lv_obj_t *scr, *prev_scr, *disc, *grp_ctrl, *grp_lyr, *dots[3], *chev;
 static lv_obj_t *bar, *lbl_title, *lbl_artist, *lbl_pos, *lbl_dur, *ico_play;
 static lv_obj_t *lyr_title, *lyr_box, *lyr_col, *lyr_empty;
+static lv_obj_t *out_btn, *out_lbl;
+static int shown_out = -2;
 static lv_img_dsc_t bg_dim, bg_sharp;
 static uint8_t *px_dim, *px_sharp;
 static int shown_album = -1, shown_track = -1, dragging, view, last_pos = -1, last_dur = -1, last_state = -1;
@@ -268,6 +272,19 @@ static void refresh(void)
         last_state = pi.state;
     }
     if (view == 1) update_lyrics(pi.pos_ms);
+
+    /* píldora de salida: "Cable" o el nombre del dispositivo Bluetooth */
+    bt_status bs; bt_get(&bs);
+    int out_key = player_output_is_bt() ? (int)(bs.version & 0x7fffffff) : -1;
+    if (out_key != shown_out) {
+        shown_out = out_key;
+        const char *name = tr(S_OUT_WIRED_SHORT);
+        if (out_key >= 0) {
+            name = "Bluetooth";
+            for (int i = 0; i < bs.ndevs; i++) if (!strcmp(bs.devs[i].addr, bs.link)) name = bs.devs[i].name;
+        }
+        lv_label_set_text_fmt(out_lbl, "%s  %s", out_key >= 0 ? LV_SYMBOL_BLUETOOTH : LV_SYMBOL_AUDIO, name);
+    }
 }
 
 static void refresh_cb(lv_timer_t *t) { (void)t; if (lv_scr_act() == scr) refresh(); }
@@ -300,6 +317,8 @@ static void gesture_cb(lv_event_t *e)
     else if (d == LV_DIR_LEFT) set_view(view + 1);       /* pasar a la siguiente vista */
     else if (d == LV_DIR_RIGHT) set_view(view - 1);      /* volver a la anterior */
 }
+
+static void out_cb(lv_event_t *e) { output_screen_open(); }
 
 static void play_cb(lv_event_t *e)
 {
@@ -415,6 +434,26 @@ static void create(void)
     make_btn(grp_ctrl, -74, 234, 48, LV_SYMBOL_PREV, 0, prev_cb, NULL);
     make_btn(grp_ctrl, 0, 230, 56, LV_SYMBOL_PAUSE, 1, play_cb, &ico_play);
     make_btn(grp_ctrl, 74, 234, 48, LV_SYMBOL_NEXT, 0, next_cb, NULL);
+
+    /* salida de audio (cable / Bluetooth) */
+    out_btn = lv_obj_create(grp_ctrl);
+    lv_obj_remove_style_all(out_btn);
+    lv_obj_set_size(out_btn, LV_SIZE_CONTENT, 30);
+    lv_obj_set_style_pad_hor(out_btn, 14, 0);
+    lv_obj_align(out_btn, LV_ALIGN_TOP_MID, 0, 56);
+    lv_obj_set_style_radius(out_btn, 15, 0);
+    lv_obj_set_style_bg_color(out_btn, lv_color_black(), 0);
+    lv_obj_set_style_bg_opa(out_btn, LV_OPA_40, 0);
+    lv_obj_set_style_bg_opa(out_btn, LV_OPA_70, LV_STATE_PRESSED);
+    lv_obj_add_flag(out_btn, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_clear_flag(out_btn, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_ext_click_area(out_btn, 8);
+    lv_obj_add_event_cb(out_btn, out_cb, LV_EVENT_CLICKED, NULL);
+    out_lbl = lv_label_create(out_btn);
+    lv_obj_set_style_text_font(out_lbl, &lv_font_montserrat_14, 0);
+    lv_obj_set_style_text_color(out_lbl, lv_color_hex(0xe0e0e6), 0);
+    lv_label_set_text(out_lbl, "");
+    lv_obj_center(out_lbl);
 
     /* vista 1: letra */
     grp_lyr = layer();

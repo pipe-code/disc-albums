@@ -61,6 +61,11 @@ void app_touch_filter(lv_indev_data_t *d, int rot180); /* gesto desde el borde i
 int app_exit_requested(void);
 void nowplaying_back(void);
 
+/* output_ui.c: pantalla "Salida de audio" */
+void output_screen_open(void);
+void output_screen_close(void);
+int output_screen_is_open(void);
+
 /* lockscreen.c */
 void lock_activate(void);     /* al apagar la pantalla */
 void lock_dismiss(void);

@@ -12,6 +12,7 @@
 #include "pcm.h"
 
 #include <dlfcn.h>
+#include <math.h>
 #include <pthread.h>
 #include <sched.h>
 #include <stdatomic.h>
@@ -100,10 +101,77 @@ static void free_info(struct MediaInfo *m)
     free(m->data); free(m->disc); free(m->track); free(m->lrc); free(m->cue_sheet); free(m);
 }
 
+/* ---- salida Bluetooth: PCM de BlueALSA a través de la alsa-lib del firmware ---- */
+static struct {
+    void *lib;
+    int (*open)(void **pcm, const char *name, int stream, int mode);
+    int (*set_params)(void *pcm, int format, int access, unsigned int channels, unsigned int rate,
+                      int soft_resample, unsigned int latency_us);
+    long (*writei)(void *pcm, const void *buf, unsigned long frames);
+    int (*recover)(void *pcm, int err, int silent);
+    int (*drop)(void *pcm);
+    int (*close)(void *pcm);
+} alsa;
+static void *bt_pcm;                 /* PCM de BlueALSA abierto */
+static char bt_open_addr[18];        /* a qué dispositivo apunta */
+static char bt_addr[18];             /* salida elegida ("" = cable); protegido por mu */
+static int route_dirty;              /* cambió la salida: cerrar y reabrir (protegido por mu) */
+
+static int load_alsa(void)
+{
+    if (alsa.lib) return 0;
+    alsa.lib = dlopen("libasound.so.2", RTLD_NOW | RTLD_LOCAL);
+    if (!alsa.lib) { fprintf(stderr, "libasound: %s\n", dlerror()); return -1; }
+    alsa.open = dlsym(alsa.lib, "snd_pcm_open");
+    alsa.set_params = dlsym(alsa.lib, "snd_pcm_set_params");
+    alsa.writei = dlsym(alsa.lib, "snd_pcm_writei");
+    alsa.recover = dlsym(alsa.lib, "snd_pcm_recover");
+    alsa.drop = dlsym(alsa.lib, "snd_pcm_drop");
+    alsa.close = dlsym(alsa.lib, "snd_pcm_close");
+    if (!alsa.open || !alsa.set_params || !alsa.writei || !alsa.recover || !alsa.drop || !alsa.close) {
+        fprintf(stderr, "libasound: faltan funciones\n");
+        dlclose(alsa.lib); alsa.lib = NULL;
+        return -1;
+    }
+    return 0;
+}
+
+static int output_is_open(void) { return pcm != NULL || bt_pcm != NULL; }
+
 static void close_pcm(void)
 {
     if (pcm) { pcm_close(pcm); pcm = NULL; }
+    if (bt_pcm) { alsa.drop(bt_pcm); alsa.close(bt_pcm); bt_pcm = NULL; bt_open_addr[0] = 0; }
     pcm_rate = 0;
+}
+
+/* volumen por Bluetooth (el DAC no participa): ganancia digital, 0,3 dB por paso; 100 % = señal completa */
+static int32_t bt_gain_q16(int pct)
+{
+    if (pct <= 0) return 0;
+    return (int32_t)(65536.0 * pow(10.0, -(100 - pct) * 0.3 / 20.0));
+}
+
+void player_set_output(const char *addr)
+{
+    pthread_mutex_lock(&mu);
+    char want[18] = "";
+    if (addr) snprintf(want, sizeof want, "%s", addr);
+    if (strcmp(want, bt_addr)) {
+        snprintf(bt_addr, sizeof bt_addr, "%s", want);
+        route_dirty = 1;
+        printf("salida de audio: %s\n", want[0] ? want : "cable");
+        pthread_cond_broadcast(&cv);
+    }
+    pthread_mutex_unlock(&mu);
+}
+
+int player_output_is_bt(void)
+{
+    pthread_mutex_lock(&mu);
+    int r = bt_addr[0] != 0;
+    pthread_mutex_unlock(&mu);
+    return r;
 }
 
 /* filtro digital y DRE elegidos en el reproductor original (-1 = no se pudo leer) */
@@ -133,6 +201,27 @@ static int output_for_rate(unsigned int rate, int vol)
         int r = disc_hw_audio_open(&dac, rate);
         if (r != 0) { fprintf(stderr, "disc_hw_audio_open: %d\n", r); dac = NULL; return -1; }
     }
+    char want[18];
+    pthread_mutex_lock(&mu);
+    snprintf(want, sizeof want, "%s", bt_addr);
+    pthread_mutex_unlock(&mu);
+    if (want[0]) {                                        /* salida Bluetooth */
+        if (bt_pcm && pcm_rate == rate && !strcmp(bt_open_addr, want)) return 0;
+        close_pcm();
+        disc_hw_audio_set_mute(dac, 1);                   /* el DAC queda en silencio */
+        if (load_alsa() != 0) return -1;
+        char name[96];
+        snprintf(name, sizeof name, "bluealsa:SRV=org.bluealsa,DEV=%s,PROFILE=a2dp", want);
+        int r = alsa.open(&bt_pcm, name, 0 /* PLAYBACK */, 0);
+        if (r < 0) { fprintf(stderr, "bluealsa %s: %d\n", want, r); bt_pcm = NULL; return -1; }
+        /* S32_LE intercalado; el "plug" de BlueALSA convierte formato y frecuencia al códec */
+        r = alsa.set_params(bt_pcm, 10 /* S32_LE */, 3 /* RW_INTERLEAVED */, 2, rate, 1, 300000);
+        if (r < 0) { fprintf(stderr, "bluealsa set_params: %d\n", r); alsa.close(bt_pcm); bt_pcm = NULL; return -1; }
+        snprintf(bt_open_addr, sizeof bt_open_addr, "%s", want);
+        pcm_rate = rate;
+        printf("salida Bluetooth abierta (%u Hz)\n", rate);
+        return 0;
+    }
     if (pcm && pcm_rate == rate) return 0;
     close_pcm();
     disc_hw_audio_set_mute(dac, 1);
@@ -160,13 +249,31 @@ static int output_for_rate(unsigned int rate, int vol)
 /* Escribe al PCM; si falla, lo cierra y lo reabre (hasta 3 intentos). */
 static int write_pcm(const int32_t *buf, unsigned int nfr, unsigned int rate, int vol)
 {
+    static int32_t scaled[4096 * 2];
     for (int attempt = 0; attempt < 3; attempt++) {
-        if (!pcm && output_for_rate(rate, vol) != 0) { usleep(100000); continue; }
+        if (!output_is_open() && output_for_rate(rate, vol) != 0) { usleep(100000); continue; }
+        if (bt_pcm) {
+            int32_t g = bt_gain_q16(vol);
+            unsigned int n = nfr * 2 > sizeof scaled / sizeof scaled[0] ? sizeof scaled / sizeof scaled[0] / 2 : nfr;
+            for (unsigned int i = 0; i < n * 2; i++) scaled[i] = (int32_t)(((int64_t)buf[i] * g) >> 16);
+            long w = alsa.writei(bt_pcm, scaled, n);
+            if (w < 0) w = alsa.recover(bt_pcm, (int)w, 1);
+            if (w >= 0) return 0;
+            fprintf(stderr, "bluetooth write %ld: se reabre\n", w);
+            close_pcm();
+            continue;
+        }
         int r = pcm_writei(pcm, buf, nfr);
         if (r >= 0) return 0;
         fprintf(stderr, "pcm write %d (%s): se reabre la salida\n", r, pcm_get_error(pcm));
         close_pcm();
     }
+    pthread_mutex_lock(&mu);
+    if (bt_addr[0]) {                                      /* el Bluetooth no responde: volver al cable */
+        fprintf(stderr, "Bluetooth sin respuesta: el audio vuelve al cable\n");
+        bt_addr[0] = 0;
+    }
+    pthread_mutex_unlock(&mu);
     return -1;
 }
 
@@ -226,16 +333,22 @@ static int play_current(void)
         pthread_mutex_lock(&mu);
         if (quit || req_track >= 0) {
             pthread_mutex_unlock(&mu);
-            if (pcm) { disc_hw_audio_set_mute(dac, 1); close_pcm(); }     /* descartar el búfer: se reabre limpio */
+            if (output_is_open()) { disc_hw_audio_set_mute(dac, 1); close_pcm(); }   /* descartar el búfer: se reabre limpio */
             result = 0; break;
         }
         if (req_seek >= 0) {                                   /* adelantar/atrasar */
             int s = req_seek; req_seek = -1; info.pos = s; info.pos_ms = s * 1000;
             pthread_mutex_unlock(&mu);
-            if (pcm) { disc_hw_audio_set_mute(dac, 1); close_pcm(); }     /* se reabre limpio en la próxima escritura */
+            if (output_is_open()) { disc_hw_audio_set_mute(dac, 1); close_pcm(); }   /* se reabre limpio en la próxima escritura */
             seek_to(h, s);
             frames = (uint64_t)s * rate;
             guard_t0 = mono_ms(); guard_f0 = frames;
+            continue;
+        }
+        if (route_dirty) {                                     /* se eligió otra salida: reabrir */
+            route_dirty = 0;
+            pthread_mutex_unlock(&mu);
+            close_pcm();
             continue;
         }
         if (vol_dirty) {

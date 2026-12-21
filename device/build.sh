@@ -11,7 +11,7 @@ docker volume inspect disc-sdk >/dev/null 2>&1 || docker volume create disc-sdk 
 
 rm -rf device/build
 mkdir -p device/build
-tar -cf - src device/Makefile device/*.c device/app.json device/icon.png \
+tar -cf - src device/Makefile device/*.c device/app.json device/icon.png device/bt.sh \
 | docker run --rm -i --platform linux/amd64 -v disc-sdk:/sdk disc-build sh -c '
     set -e
     [ -d /sdk/.git ] || git clone -q --depth 1 https://github.com/GoldMinerFangFish/snowsky_disc_third_party_application /sdk

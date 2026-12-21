@@ -23,5 +23,7 @@ void player_seek(int seconds);
 void player_set_volume(int percent);
 void player_get(player_info *out);
 void player_shutdown(void);
+void player_set_output(const char *bt_addr);   /* NULL o "" = cable (DAC); si no, el dispositivo Bluetooth */
+int player_output_is_bt(void);
 
 #endif

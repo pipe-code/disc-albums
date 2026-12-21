@@ -63,3 +63,7 @@ void player_seek(int s) { if (info.state != PL_STOPPED) { info.pos = s < 0 ? 0 :
 void player_set_volume(int v) { info.volume = v < 0 ? 0 : v > 100 ? 100 : v; }
 void player_get(player_info *out) { *out = info; }
 void player_shutdown(void) {}
+
+static char out_addr[18];
+void player_set_output(const char *a) { snprintf(out_addr, sizeof out_addr, "%s", a ? a : ""); printf("salida: %s\n", out_addr[0] ? out_addr : "cable"); }
+int player_output_is_bt(void) { return out_addr[0] != 0; }

@@ -17,7 +17,7 @@ LDFLAGS     := -no-pie -Wl,--dynamic-linker=/lib/ld-linux-mipsn8.so.1 -Wl,-rpath
 LDLIBS      := $(LVGL)/lib/liblvgl.a $(TP)/freetype/lib/libfreetype.a $(SDK)/lib/libdisc_hw.so.1 \
                $(TP)/tinyalsa/lib/libtinyalsa.so -pthread -lm -ldl
 
-APP_SRC     := $(wildcard ../src/*.c) main_disc.c player_disc.c
+APP_SRC     := $(wildcard ../src/*.c) main_disc.c player_disc.c bt_disc.c
 OBJ         := $(patsubst %.c,build/%.o,$(notdir $(APP_SRC))) build/fbdev.o build/evdev.o
 PKG         := build/tfcard/apps/disc_albums
 
@@ -34,12 +34,13 @@ build/%.o: %.c ../src/app.h | build
 build:
 	mkdir -p build
 
-package: build/disc_albums app.json icon.png
+package: build/disc_albums app.json icon.png bt.sh
 	rm -rf $(PKG) && mkdir -p $(PKG)
 	install -m 0755 build/disc_albums $(PKG)/disc_albums
 	install -m 0755 $(SDK)/lib/libdisc_hw.so.1 $(PKG)/libdisc_hw.so.1
 	install -m 0644 app.json $(PKG)/app.json
 	install -m 0644 icon.png $(PKG)/icon.png
+	install -m 0755 bt.sh $(PKG)/bt.sh
 
 clean:
 	rm -rf build
