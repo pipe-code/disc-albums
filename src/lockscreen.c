@@ -72,7 +72,29 @@ static void find_lock_image(void)
             else { snprintf(cand, sizeof cand, "%s/%s", dir, base); if (exists(cand)) snprintf(gif_path, sizeof gif_path, "%s", cand); }
         }
     }
-    /* 2) si no, la primera imagen de CustomCover */
+    /* 2) el nombre de un GIF de CustomCover mencionado en cualquier base de datos del Disc (solo lectura) */
+    if (!gif_path[0]) {
+        FILE *q = popen("for d in /usr/data/fiio/db/*.db; do sqlite3 -readonly \"$d\" .dump 2>/dev/null; done"
+                        " | grep -o -i -E \"[^'\\\"/|,()]+[.](gif|png|jpg)\" | head -20", "r");
+        char name[256];
+        while (q && !gif_path[0] && fgets(name, sizeof name, q)) {
+            name[strcspn(name, "\r\n")] = 0;
+            char *b = name; while (*b == ' ') b++;
+            char cand[1024];
+            snprintf(cand, sizeof cand, "%s/%s", dir, b);
+            if (exists(cand)) { snprintf(gif_path, sizeof gif_path, "%s", cand); printf("bloqueo: elegido en la base de datos (%s)\n", b); }
+        }
+        if (q) pclose(q);
+    }
+    /* 3) una copia del GIF activo en la memoria interna del Disc (la más reciente) */
+    if (!gif_path[0]) {
+        FILE *q = popen("f=$(find /usr/data -maxdepth 5 -iname '*.gif' 2>/dev/null); [ -n \"$f\" ] && ls -t $f 2>/dev/null | head -1", "r");
+        char p[1024] = "";
+        if (q) { if (!fgets(p, sizeof p, q)) p[0] = 0; pclose(q); }
+        p[strcspn(p, "\r\n")] = 0;
+        if (p[0] && exists(p)) { snprintf(gif_path, sizeof gif_path, "%s", p); printf("bloqueo: copia interna del Disc\n"); }
+    }
+    /* 4) si no, la primera imagen de CustomCover */
     if (!gif_path[0]) {
         DIR *d = opendir(dir);
         struct dirent *e;

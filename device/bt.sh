@@ -4,7 +4,7 @@
 # so this script brings up the controller, bluetoothd and BlueALSA, and tears everything down on exit.
 #
 # Commands (stdin, one per line):  scan | connect <addr> | disconnect <addr>
-# Events (stdout, tab separated):  READY | FAIL <why> | STATE <scanning|pairing|connecting|idle>
+# Events (stdout, tab separated):  READY | FAIL <why> | INFO <text> | STATE <scanning|pairing|connecting|idle>
 #                                  DEV <addr> <paired 0|1> <name> | SCANDONE | LINK <addr or empty> | ERR <step>
 export LC_ALL=C
 umask 077
@@ -69,7 +69,20 @@ start() {
         sleep 1
     done
     ctl 3 power on >&2 || { say FAIL poweron; exit 1; }
-    bluealsa -S --device=hci0 --profile=a2dp-source --codec=sbc </dev/null >&2 &
+    # Calidad: solo se activan las opciones que este bluealsa soporte (se ven en su --help).
+    #  - forzar 44,1 kHz: casi toda la música es de CD; así no se convierte a 48 kHz (conversión de baja calidad)
+    #  - SBC XQ: SBC con más bitrate (≈ el doble), si el parlante lo acepta
+    # Se puede desactivar SBC XQ con "bt_sbc_xq=0" en cache/settings.txt.
+    opts=""
+    bluealsa --help > "$tmp/help" 2>&1
+    echo "bluealsa --help:" >&2; cat "$tmp/help" >&2
+    grep -q -- '--a2dp-force-audio-cd' "$tmp/help" && opts="$opts --a2dp-force-audio-cd"
+    if ! grep -q '^bt_sbc_xq=0' "$(dirname "$0")/cache/settings.txt" 2>/dev/null; then
+        grep -q -- '--sbc-quality' "$tmp/help" && opts="$opts --sbc-quality=xq"
+    fi
+    say INFO "bluealsa$opts"
+    # shellcheck disable=SC2086
+    bluealsa -S --device=hci0 --profile=a2dp-source --codec=sbc $opts </dev/null >&2 &
     alsa_pid=$!
     say READY ''
 }
