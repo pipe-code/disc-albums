@@ -104,6 +104,24 @@ static void vol_pending_tick(void)
     vol_pending.code = 0;
 }
 
+/* Diagnóstico: cuántos cuadros por segundo dibuja la pantalla cuando algo se anima (p. ej. el disco girando).
+ * Se registran solo los primeros informes para no llenar log.txt. */
+static void frame_monitor(lv_disp_drv_t *drv, uint32_t ms, uint32_t px)
+{
+    (void)drv; (void)px;
+    static uint32_t start, frames, total, worst;
+    static int reports;
+    uint32_t now = now_ms();
+    if (reports >= 12) return;
+    if (!start || now - start > 6000) { start = now; frames = total = worst = 0; }   /* tras una pausa, empezar de nuevo */
+    frames++; total += ms; if (ms > worst) worst = ms;
+    if (now - start >= 5000) {
+        printf("pantalla: %.1f cuadros/s, %u ms por cuadro (máx %u)\n",
+               frames * 1000.0 / (now - start), total / frames, worst);
+        reports++; start = 0;
+    }
+}
+
 static void poll_keys(int fd)
 {
     unsigned int code; int value;
@@ -167,6 +185,7 @@ int main(void)
     dd.hor_res = dd.ver_res = SCREEN_SIZE;
     dd.rotated = LV_DISP_ROT_180;
     dd.sw_rotate = 1;
+    dd.monitor_cb = frame_monitor;
     lv_disp_drv_register(&dd);
 
     static lv_indev_drv_t id;

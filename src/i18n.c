@@ -21,7 +21,6 @@ static const char *const strings[S_COUNT][2] = {
     [S_PLAYLIST_N]     = { "Playlist · %d songs",        "Playlist · %d canciones" },
     [S_DISC_N]         = { "DISC %d",                    "DISCO %d" },
     [S_NO_LYRICS]      = { "No lyrics",                  "Sin letra" },
-    [S_SWIPE_BACK]     = { "Swipe to return",            "Desliza para volver" },
     [S_OUT_TITLE]      = { "Audio output",               "Salida de audio" },
     [S_OUT_WIRED]      = { "Headphones (wired)",         "Audífonos (cable)" },
     [S_OUT_WIRED_SHORT]= { "Wired",                      "Cable" },

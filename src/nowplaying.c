@@ -490,7 +490,7 @@ static void create(void)
     set_view(0);
 
     lv_timer_create(refresh_cb, 100, NULL);
-    lv_timer_create(spin_cb, 100, NULL);              /* a 2,5 rpm basta con 10 cuadros por segundo */
+    lv_timer_create(spin_cb, 33, NULL);               /* ~30 cuadros por segundo: con 10 el giro se veía a saltos */
 }
 
 void nowplaying_open(void)

@@ -10,7 +10,7 @@
 #include <strings.h>
 #include <sys/stat.h>
 
-static lv_obj_t *lock, *gif, *hint;
+static lv_obj_t *lock, *gif;
 static int locked;
 static lv_point_t press_pt;
 static char gif_path[1024];
@@ -118,12 +118,6 @@ void lock_init(void)
         lv_obj_clear_flag(gif, LV_OBJ_FLAG_CLICKABLE);
         gif_run(0);
     }
-    hint = lv_label_create(lock);
-    lv_label_set_text(hint, tr(S_SWIPE_BACK));
-    lv_obj_set_style_text_font(hint, font_small, 0);
-    lv_obj_set_style_text_color(hint, lv_color_white(), 0);
-    lv_obj_set_style_text_opa(hint, LV_OPA_70, 0);
-    lv_obj_align(hint, LV_ALIGN_BOTTOM_MID, 0, -26);
 }
 
 /* Al apagar la pantalla: muestra la de bloqueo en el primer cuadro, con la animación en pausa. */
