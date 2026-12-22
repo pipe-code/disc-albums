@@ -15,13 +15,15 @@ A third-party app for the **FiiO SNOWSKY DISC** (firmware V2.73 or later) to bro
 
 - **Cover carousel** — the selected album in the center, the rest stacked on both sides like discs seen edge-on. Alphabetical order, drag with inertia, tap a disc to jump to it.
 - **Filter** — swipe down on the carousel to show only one artist or genre (from the `GENRE` tag). Tap the pill at the top to clear it.
-- **Track list** — song titles of the album, or title and artist for playlists. Double albums are split by disc.
+- **Track list** — song titles of the album, or title and artist for playlists. Double albums are split by disc. The first row, **Shuffle play**, starts the album in random order.
 - **Playlists** — `.m3u8` files in `Music/Playlists` appear as discs at the start of the carousel, using a same-name `.jpg` as cover.
 - **Player with three views** (swipe sideways):
   1. controls, progress bar, title and artist over the spinning, dimmed cover;
   2. **synced lyrics** from the `LYRICS` tag (LRC format), with the current line highlighted;
-  3. just the spinning cover.
-- **Bluetooth output** — tap the output pill on the player to pick wired headphones or a Bluetooth speaker/headphones. It only connects to the device you tap, never on its own. SBC at 44.1 kHz (SBC XQ when supported), with its own volume.
+  3. just the spinning cover, at full screen resolution.
+- **Shuffle and repeat** — buttons on both sides of the player controls. Repeat cycles through off, album and song. Both are remembered.
+- **Bluetooth output** — tap the output pill on the player to pick wired headphones or a Bluetooth speaker/headphones. It only connects to the device you tap, never on its own. SBC at 44.1 kHz (SBC XQ when supported), with its own volume. The speaker shows the song title, artist and album, and its play/pause/next/previous buttons control the Disc (AVRCP).
+- **Battery and brightness** — the battery level sits at the top of the carousel, since the app covers the Disc's own pull-down. Tap the sun to change the screen brightness.
 - **Hardware buttons** like the stock player: Vol ± (press = volume; hold = next/previous song), Play (pause; hold = next song), Power = screen off.
 - **Lock screen** with the GIF chosen in the Disc settings; swipe to return.
 - **Back gesture** from the left edge (player → list → carousel → exit confirmation).
@@ -30,10 +32,10 @@ A third-party app for the **FiiO SNOWSKY DISC** (firmware V2.73 or later) to bro
 Audio is decoded with the Disc's own decoder (`libfiio_decoder`) and sent to the DAC at each file's native sample rate, without resampling. Volume uses the DAC's hardware attenuation, with the same maximum as the stock player.
 
 <p align="center">
-  <img src="docs/screenshots/en/02_playlist.png" width="200">
   <img src="docs/screenshots/en/03_playlist_tracks.png" width="200">
+  <img src="docs/screenshots/en/09_filter.png" width="200">
   <img src="docs/screenshots/en/07_disc.png" width="200">
-  <img src="docs/screenshots/en/08_exit.png" width="200">
+  <img src="docs/screenshots/en/10_brightness.png" width="200">
 </p>
 
 ## Install on the Disc

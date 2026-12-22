@@ -15,13 +15,15 @@ App de terceros para el **FiiO SNOWSKY DISC** (firmware V2.73 o superior) para n
 
 - **Carrusel de portadas**: el álbum seleccionado al centro y los demás apilados a los lados como discos vistos de canto. Orden alfabético, arrastre con inercia; tocar un disco salta a él.
 - **Filtro**: desliza hacia abajo en el carrusel para ver solo un artista o un género (de la etiqueta `GENRE`). Toca la pastilla de arriba para quitarlo.
-- **Lista de canciones**: los títulos del álbum, o título y artista en las playlists. Los álbumes dobles se separan por disco.
+- **Lista de canciones**: los títulos del álbum, o título y artista en las playlists. Los álbumes dobles se separan por disco. La primera fila, **Reproducción aleatoria**, empieza el álbum en orden aleatorio.
 - **Playlists**: los `.m3u8` de `Music/Playlists` aparecen como discos al principio del carrusel, con la imagen `.jpg` del mismo nombre como portada.
 - **Reproductor con tres vistas** (deslizar de lado):
   1. controles, barra de progreso, título y artista sobre la portada girando, oscurecida;
   2. **letra sincronizada** de la etiqueta `LYRICS` (formato LRC), con la línea actual resaltada;
-  3. solo la portada girando.
-- **Salida Bluetooth**: toca la pastilla de salida en el reproductor para elegir audífonos con cable o un parlante/audífonos Bluetooth. Solo se conecta al dispositivo que tocas, nunca solo. SBC a 44,1 kHz (SBC XQ si el dispositivo lo admite), con su propio volumen.
+  3. solo la portada girando, a la resolución completa de la pantalla.
+- **Aleatorio y repetir**: botones a los lados de los controles del reproductor. Repetir pasa por apagado, álbum y canción. Ambos se recuerdan.
+- **Salida Bluetooth**: toca la pastilla de salida en el reproductor para elegir audífonos con cable o un parlante/audífonos Bluetooth. Solo se conecta al dispositivo que tocas, nunca solo. SBC a 44,1 kHz (SBC XQ si el dispositivo lo admite), con su propio volumen. El parlante muestra el título, el artista y el álbum, y sus botones de reproducir/pausa/siguiente/anterior controlan el Disc (AVRCP).
+- **Batería y brillo**: el nivel de batería aparece arriba del carrusel, ya que la app tapa la cortina del Disc. Toca el sol para cambiar el brillo de la pantalla.
 - **Botones físicos** como en el reproductor original: Vol ± (toque = volumen; mantener = canción siguiente/anterior), Play (pausa; mantener = siguiente canción), encendido = apagar pantalla.
 - **Pantalla de bloqueo** con el GIF elegido en la configuración del Disc; se vuelve deslizando.
 - **Gesto atrás** desde el borde izquierdo (reproductor → lista → carrusel → confirmación para salir).
@@ -30,10 +32,10 @@ App de terceros para el **FiiO SNOWSKY DISC** (firmware V2.73 o superior) para n
 El audio se decodifica con el decodificador del propio Disc (`libfiio_decoder`) y sale al DAC a la frecuencia original de cada archivo, sin remuestreo. El volumen usa la atenuación del propio DAC, con el mismo máximo que el reproductor original.
 
 <p align="center">
-  <img src="docs/screenshots/es/02_playlist.png" width="200">
   <img src="docs/screenshots/es/03_playlist_tracks.png" width="200">
+  <img src="docs/screenshots/es/09_filter.png" width="200">
   <img src="docs/screenshots/es/07_disc.png" width="200">
-  <img src="docs/screenshots/es/08_exit.png" width="200">
+  <img src="docs/screenshots/es/10_brightness.png" width="200">
 </p>
 
 ## Instalar en el Disc
