@@ -11,6 +11,7 @@
 #include "bt.h"
 #include "i18n.h"
 #include <math.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -27,8 +28,8 @@
 static lv_obj_t *scr, *prev_scr, *disc, *grp_ctrl, *grp_lyr, *dots[3], *chev;
 static lv_obj_t *bar, *lbl_title, *lbl_artist, *lbl_pos, *lbl_dur, *ico_play;
 static lv_obj_t *lyr_title, *lyr_box, *lyr_col, *lyr_empty;
-static lv_obj_t *out_btn, *out_lbl;
-static int shown_out = -2;
+static lv_obj_t *out_btn, *out_lbl, *ico_shuf, *ico_rep, *rep_one;
+static int shown_out = -2, shown_shuf = -1, shown_rep = -1;
 static lv_img_dsc_t bg_dim, bg_sharp;
 static uint8_t *px_dim, *px_sharp;
 static int shown_album = -1, shown_track = -1, dragging, view, last_pos = -1, last_dur = -1, last_state = -1;
@@ -62,26 +63,28 @@ static void blur(uint8_t *px, int n, int r)
     free(tmp);
 }
 
-/* portada 168² → disco 360² (bilineal), con brillo k y agujero central */
-static void render_disc(const uint8_t *src, uint8_t *dst, float bright)
+/* portada (n×n, BGRA) → disco 360² (bilineal), con brillo k y agujero central */
+static void render_disc(const uint8_t *src, int n, uint8_t *dst, float bright)
 {
     const float R = BG / 2.0f, hole = 13.0f, label = 34.0f;
     for (int y = 0; y < BG; y++)
         for (int x = 0; x < BG; x++) {
-            float sx = (x + 0.5f) * COVER_SIZE / BG - 0.5f, sy = (y + 0.5f) * COVER_SIZE / BG - 0.5f;
+            float sx = (x + 0.5f) * n / BG - 0.5f, sy = (y + 0.5f) * n / BG - 0.5f;
             int x0 = (int)sx, y0 = (int)sy;
             if (x0 < 0) x0 = 0;
             if (y0 < 0) y0 = 0;
-            if (x0 > COVER_SIZE - 2) x0 = COVER_SIZE - 2;
-            if (y0 > COVER_SIZE - 2) y0 = COVER_SIZE - 2;
+            if (x0 > n - 2) x0 = n - 2;
+            if (y0 > n - 2) y0 = n - 2;
             float fx = sx - x0, fy = sy - y0;
-            const uint8_t *p = src + (y0 * COVER_SIZE + x0) * 4;
+            if (fx < 0) fx = 0;
+            if (fy < 0) fy = 0;
+            const uint8_t *p = src + (y0 * n + x0) * 4;
             float dx = x + 0.5f - R, dy = y + 0.5f - R, r = sqrtf(dx * dx + dy * dy);
             float k = r < label ? bright * 0.6f : bright;
             uint8_t *d = dst + (y * BG + x) * 4;
             for (int ch = 0; ch < 3; ch++) {
                 float v = p[ch] * (1 - fx) * (1 - fy) + p[4 + ch] * fx * (1 - fy)
-                        + p[COVER_SIZE * 4 + ch] * (1 - fx) * fy + p[COVER_SIZE * 4 + 4 + ch] * fx * fy;
+                        + p[n * 4 + ch] * (1 - fx) * fy + p[n * 4 + 4 + ch] * fx * fy;
                 d[ch] = r < hole ? 0 : (uint8_t)(v * k);
             }
             d[3] = 0xff;
@@ -98,6 +101,7 @@ static void set_dsc(lv_img_dsc_t *d, uint8_t *px)
     lv_img_cache_invalidate_src(d);
 }
 
+/* Fondo rápido con la portada chica de la caché (168²): se ve al instante, algo pixelado. */
 static void build_backgrounds(int album)
 {
     const lv_img_dsc_t *c = lib_cover(album, 0);
@@ -106,13 +110,73 @@ static void build_backgrounds(int album)
     else memset(src, 40, COVER_SIZE * COVER_SIZE * 4);
     if (!px_sharp) px_sharp = malloc(BG * BG * 4);
     if (!px_dim) px_dim = malloc(BG * BG * 4);
-    render_disc(src, px_sharp, 1.0f);                  /* vista "disco": nítido */
+    render_disc(src, COVER_SIZE, px_sharp, 1.0f);          /* vista "disco": nítido */
     blur(src, COVER_SIZE, 1);
-    render_disc(src, px_dim, DIM);                     /* vistas con texto: oscuro y difuso */
+    render_disc(src, COVER_SIZE, px_dim, DIM);             /* vistas con texto: oscuro y difuso */
     free(src);
     set_dsc(&bg_sharp, px_sharp);
     set_dsc(&bg_dim, px_dim);
     lv_img_set_src(disc, view == 2 ? &bg_sharp : &bg_dim);
+}
+
+/* Fondo nítido: en otro hilo se lee la portada a 360² (de la caché o del FLAC, la primera vez)
+ * y se arman los dos fondos; al terminar, refresh() los cambia por los rápidos. */
+static struct {
+    pthread_t th;
+    int running, album;              /* álbum que se está preparando */
+    volatile int done;
+    char src[1800], bin[700];
+    uint8_t *sharp, *dim;            /* resultado (o NULL si no hubo portada) */
+} hq;
+
+static void *hq_worker(void *arg)
+{
+    (void)arg;
+    uint8_t *big = cover_big(hq.src, hq.bin, BG);
+    if (big) {
+        hq.sharp = malloc(BG * BG * 4);
+        hq.dim = malloc(BG * BG * 4);
+        render_disc(big, BG, hq.sharp, 1.0f);
+        blur(big, BG, 2);
+        render_disc(big, BG, hq.dim, DIM);
+        free(big);
+    }
+    hq.done = 1;
+    return NULL;
+}
+
+static void hq_start(int album)
+{
+    if (hq.running) return;                          /* refresh() lo vuelve a pedir al terminar el anterior */
+    album_t *a = lib_get(album);
+    int n; const track_t *t = lib_tracks(album, &n);
+    if (!a || !app_music_root[0]) return;
+    if (a->playlist) snprintf(hq.src, sizeof hq.src, "%s/Playlists/%s.jpg", app_music_root, a->album);
+    else if (t && n > 0) snprintf(hq.src, sizeof hq.src, "%s/%s/%s", app_music_root, a->folder, t[0].file);
+    else return;
+    snprintf(hq.bin, sizeof hq.bin, "%s/covers/%s_big.bin", lib_dir(), a->id);
+    hq.album = album; hq.done = 0; hq.sharp = hq.dim = NULL;
+    if (pthread_create(&hq.th, NULL, hq_worker, NULL) == 0) hq.running = 1;
+}
+
+/* devuelve 1 si el fondo nítido del álbum ya está puesto */
+static int hq_poll(int album)
+{
+    static int have = -1;
+    if (hq.running && hq.done) {
+        pthread_join(hq.th, NULL);
+        hq.running = 0;
+        if (hq.album == album && hq.sharp) {
+            free(px_sharp); free(px_dim);
+            px_sharp = hq.sharp; px_dim = hq.dim;
+            set_dsc(&bg_sharp, px_sharp);
+            set_dsc(&bg_dim, px_dim);
+            lv_img_set_src(disc, view == 2 ? &bg_sharp : &bg_dim);
+            have = album;
+        } else { free(hq.sharp); free(hq.dim); if (hq.album == album) have = album; }   /* sin portada: queda la chica */
+    }
+    if (have != album && !hq.running) hq_start(album);
+    return have == album;
 }
 
 /* ---------- letra ---------- */
@@ -249,6 +313,7 @@ static void refresh(void)
     player_info pi; player_get(&pi);
     if (pi.album < 0) return;
     if (pi.album != shown_album) { build_backgrounds(pi.album); shown_album = pi.album; shown_track = -1; }
+    hq_poll(pi.album);
     if (pi.track != shown_track) {
         int n; const track_t *t = lib_tracks(pi.album, &n);
         album_t *a = lib_get(pi.album);
@@ -270,6 +335,17 @@ static void refresh(void)
     if ((int)pi.state != last_state) {
         lv_label_set_text(ico_play, pi.state == PL_PLAYING ? LV_SYMBOL_PAUSE : LV_SYMBOL_PLAY);
         last_state = pi.state;
+    }
+    if (pi.shuffle != shown_shuf) {
+        lv_obj_set_style_text_color(ico_shuf, lv_color_hex(pi.shuffle ? 0xf2c14e : 0xffffff), 0);
+        lv_obj_set_style_text_opa(ico_shuf, pi.shuffle ? LV_OPA_COVER : LV_OPA_50, 0);
+        shown_shuf = pi.shuffle;
+    }
+    if (pi.repeat != shown_rep) {
+        lv_obj_set_style_text_color(ico_rep, lv_color_hex(pi.repeat ? 0xf2c14e : 0xffffff), 0);
+        lv_obj_set_style_text_opa(ico_rep, pi.repeat ? LV_OPA_COVER : LV_OPA_50, 0);
+        if (pi.repeat == REPEAT_ONE) lv_obj_clear_flag(rep_one, LV_OBJ_FLAG_HIDDEN); else lv_obj_add_flag(rep_one, LV_OBJ_FLAG_HIDDEN);
+        shown_rep = pi.repeat;
     }
     if (view == 1) update_lyrics(pi.pos_ms);
 
@@ -323,11 +399,14 @@ static void out_cb(lv_event_t *e) { output_screen_open(); }
 static void play_cb(lv_event_t *e)
 {
     player_info pi; player_get(&pi);
-    if (pi.state == PL_STOPPED && pi.album >= 0) player_play_album(pi.album, 0);
+    if (pi.state == PL_STOPPED && pi.album >= 0) player_play_album(pi.album, PLAYER_FROM_START);
     else player_toggle();
     refresh();
 }
 static void prev_cb(lv_event_t *e) { player_prev(); refresh(); }
+static void shuf_cb(lv_event_t *e) { player_info pi; player_get(&pi); player_set_shuffle(!pi.shuffle); refresh(); }
+/* repetir: apagado → álbum → canción → apagado */
+static void rep_cb(lv_event_t *e) { player_info pi; player_get(&pi); player_set_repeat((pi.repeat + 1) % 3); refresh(); }
 static void next_cb(lv_event_t *e) { player_next(); refresh(); }
 
 static void bar_cb(lv_event_t *e)
@@ -434,6 +513,27 @@ static void create(void)
     make_btn(grp_ctrl, -74, 234, 48, LV_SYMBOL_PREV, 0, prev_cb, NULL);
     make_btn(grp_ctrl, 0, 230, 56, LV_SYMBOL_PAUSE, 1, play_cb, &ico_play);
     make_btn(grp_ctrl, 74, 234, 48, LV_SYMBOL_NEXT, 0, next_cb, NULL);
+    /* shuffle: dorado cuando está activo */
+    lv_obj_t *sb = make_btn(grp_ctrl, -128, 240, 36, LV_SYMBOL_SHUFFLE, 0, shuf_cb, &ico_shuf);
+    lv_obj_set_style_text_font(ico_shuf, &lv_font_montserrat_20, 0);
+    lv_obj_set_ext_click_area(sb, 6);
+    /* repetir: dorado = el álbum; con un "1" = la canción */
+    lv_obj_t *rb = make_btn(grp_ctrl, 128, 240, 36, LV_SYMBOL_LOOP, 0, rep_cb, &ico_rep);
+    lv_obj_set_style_text_font(ico_rep, &lv_font_montserrat_20, 0);
+    lv_obj_set_ext_click_area(rb, 6);
+    rep_one = lv_obj_create(rb);
+    lv_obj_remove_style_all(rep_one);
+    lv_obj_set_size(rep_one, 14, 14);
+    lv_obj_set_style_radius(rep_one, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_color(rep_one, lv_color_hex(0xf2c14e), 0);
+    lv_obj_set_style_bg_opa(rep_one, LV_OPA_COVER, 0);
+    lv_obj_align(rep_one, LV_ALIGN_TOP_RIGHT, 0, 0);
+    lv_obj_clear_flag(rep_one, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_t *one = lv_label_create(rep_one);
+    lv_label_set_text(one, "1");
+    lv_obj_set_style_text_font(one, &lv_font_montserrat_12, 0);
+    lv_obj_set_style_text_color(one, lv_color_hex(0x111114), 0);
+    lv_obj_center(one);
 
     /* salida de audio (cable / Bluetooth) */
     out_btn = lv_obj_create(grp_ctrl);
@@ -498,7 +598,7 @@ void nowplaying_open(void)
     if (!scr) create();
     if (lv_scr_act() == scr) return;
     prev_scr = lv_scr_act();
-    last_pos = last_dur = last_state = -1;
+    last_pos = last_dur = last_state = shown_shuf = shown_rep = -1;
     cur_line = -2;
     refresh();
     lv_scr_load_anim(scr, LV_SCR_LOAD_ANIM_MOVE_TOP, 240, 0, false);

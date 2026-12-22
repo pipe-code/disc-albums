@@ -40,6 +40,7 @@ static const char *const strings[S_COUNT][2] = {
     [S_FILTER_ARTIST]  = { "Artist",                     "Artista" },
     [S_FILTER_GENRE]   = { "Genre",                      "Género" },
     [S_FILTER_ALL]     = { "All albums",                 "Todos los álbumes" },
+    [S_SHUFFLE_PLAY]   = { "Shuffle play",               "Reproducción aleatoria" },
 };
 
 const char *tr(str_id id) { return (id >= 0 && id < S_COUNT) ? strings[id][lang] : ""; }

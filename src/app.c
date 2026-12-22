@@ -117,7 +117,7 @@ void app_play_key(void)
         return;
     }
     last = now;
-    if (pi.state == PL_STOPPED) player_play_album(pi.album, 0);
+    if (pi.state == PL_STOPPED) player_play_album(pi.album, PLAYER_FROM_START);
     else player_toggle();
 }
 
@@ -277,6 +277,7 @@ static void show_exit_dialog(void)
 void app_back(void)
 {
     if (lock_is_active()) lock_dismiss();
+    else if (status_popup_close()) ;
     else if (exit_dlg) close_exit_dialog();
     else if (output_screen_is_open()) output_screen_close();
     else if (filter_screen_is_open()) filter_screen_close();

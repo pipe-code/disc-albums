@@ -1,6 +1,7 @@
 /* Reproductor simulado para el Mac: no suena, pero avanza el tiempo y cambia de pista igual que el real. */
 #include "../src/player.h"
 #include "../src/app.h"
+#include "../src/queue.h"
 #include <stdio.h>
 
 static player_info info = { .state = PL_STOPPED, .album = -1, .track = -1, .volume = 30 };
@@ -24,7 +25,9 @@ static void tick(lv_timer_t *t)
     while (acc >= 1000) {
         acc -= 1000;
         if (++info.pos >= info.dur) {
-            if (info.track + 1 < info.ntracks) { info.track++; info.pos = 0; info.dur = dur_of(info.album, info.track); }
+            int nx = info.repeat == REPEAT_ONE ? info.track : queue_after(info.track);
+            if (nx < 0 && info.repeat == REPEAT_ALL) nx = queue_restart(info.ntracks, info.shuffle);
+            if (nx >= 0) { info.track = nx; info.pos = 0; info.dur = dur_of(info.album, info.track); }
             else { info.state = PL_STOPPED; info.pos = 0; }
         }
     }
@@ -33,12 +36,30 @@ static void tick(lv_timer_t *t)
 
 void player_init(const char *m, const char *s) { (void)m; (void)s; last = lv_tick_get(); lv_timer_create(tick, 100, NULL); }
 
-void player_play_album(int album, int track)
+static void start(int album, int track)
 {
     int n; lib_tracks(album, &n);
     info.album = album; info.ntracks = n; info.track = track;
     info.pos = 0; info.pos_ms = 0; info.dur = dur_of(album, track); info.state = PL_PLAYING;
     printf("▶ %s — pista %d\n", lib_get(album)->album, track + 1);
+}
+
+void player_play_album(int album, int track)
+{
+    int n; lib_tracks(album, &n);
+    if (track < 0) track = info.shuffle ? queue_random_start(n) : 0;
+    queue_build(n, track, info.shuffle);
+    start(album, track);
+}
+
+void player_set_repeat(int mode) { info.repeat = mode; printf("repetir: %d\n", mode); }
+
+void player_set_shuffle(int on)
+{
+    on = on != 0;
+    if (on != info.shuffle && info.album >= 0) queue_build(info.ntracks, info.track, on);
+    info.shuffle = on;
+    printf("shuffle: %d\n", on);
 }
 
 void player_toggle(void)
@@ -49,14 +70,17 @@ void player_toggle(void)
 
 void player_next(void)
 {
-    if (info.album >= 0 && info.track + 1 < info.ntracks) player_play_album(info.album, info.track + 1);
+    int nx = info.album >= 0 ? queue_after(info.track) : -1;
+    if (nx < 0 && info.album >= 0 && info.repeat == REPEAT_ALL) nx = queue_restart(info.ntracks, info.shuffle);
+    if (nx >= 0) start(info.album, nx);
 }
 
 void player_prev(void)
 {
     if (info.album < 0) return;
-    if (info.pos > 3 || info.track == 0) info.pos = 0;
-    else player_play_album(info.album, info.track - 1);
+    int pv = queue_before(info.track);
+    if (info.pos > 3 || pv < 0) info.pos = 0;
+    else start(info.album, pv);
 }
 
 void player_seek(int s) { if (info.state != PL_STOPPED) { info.pos = s < 0 ? 0 : s > info.dur ? info.dur : s; info.pos_ms = info.pos * 1000; } }

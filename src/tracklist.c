@@ -37,6 +37,16 @@ static void track_clicked(lv_event_t *e)
     nowplaying_open();
 }
 
+/* "Reproducción aleatoria": activa el shuffle y empieza por una canción al azar */
+static void shuffle_clicked(lv_event_t *e)
+{
+    (void)e;
+    player_set_shuffle(1);
+    player_play_album(open_index, PLAYER_FROM_START);
+    highlight_playing(NULL);
+    nowplaying_open();
+}
+
 /* al empezar a desplazar la lista, quitar el resaltado de la fila tocada */
 static void unpress_rows(lv_event_t *e)
 {
@@ -111,6 +121,23 @@ void tracklist_open(int idx)
     free(row_titles);
     row_titles = calloc(n ? n : 1, sizeof *row_titles);
     nrows = n; hl_row = -1;
+    if (n > 1) {                                       /* primera fila: reproducción aleatoria */
+        lv_obj_t *row = lv_obj_create(list);
+        lv_obj_remove_style_all(row);
+        lv_obj_set_size(row, LV_PCT(100), 42);
+        lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_GESTURE_BUBBLE);
+        lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_style_radius(row, 10, 0);
+        lv_obj_set_style_bg_color(row, lv_color_hex(0x26262e), LV_STATE_PRESSED);
+        lv_obj_set_style_bg_opa(row, LV_OPA_COVER, LV_STATE_PRESSED);
+        lv_obj_add_event_cb(row, shuffle_clicked, LV_EVENT_CLICKED, NULL);
+        lv_obj_t *ic = add_label(row, LV_SYMBOL_SHUFFLE, &lv_font_montserrat_14, COLOR_PLAYING);
+        lv_obj_set_width(ic, 26);
+        lv_obj_set_style_text_align(ic, LV_TEXT_ALIGN_RIGHT, 0);
+        lv_obj_align(ic, LV_ALIGN_LEFT_MID, 2, 0);
+        lv_obj_t *lt = add_label(row, tr(S_SHUFFLE_PLAY), font_list, COLOR_PLAYING);
+        lv_obj_align(lt, LV_ALIGN_LEFT_MID, 38, 0);
+    }
     int multi = n > 0 && t[n - 1].disc > 1, last_disc = 0;
     for (int i = 0; i < n; i++) {
         if (multi && t[i].disc != last_disc) {

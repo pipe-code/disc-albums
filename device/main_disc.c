@@ -36,6 +36,11 @@ static unsigned int saved_brightness = 60;
 
 static void on_signal(int s) { (void)s; exiting = 1; }
 
+/* unplug_disc.c: pausa al sacar el cable de audio o al cortarse la corriente USB */
+void unplug_init(const char *settings_path);
+void unplug_poll(void);
+void avrcp_init(void);   /* avrcp_disc.c: lo que suena, para el parlante Bluetooth */
+
 static uint32_t now_ms(void)
 {
     struct timespec t;
@@ -199,7 +204,11 @@ int main(void)
 #endif
     printf("Disc Albums %s\nMúsica: %s\nCaché: %s\n", APP_VERSION, music, cache);
     bt_init(appdir);
+    avrcp_init();
     app_create_scanning(music, cache);
+    char settings[PATH_MAX + 32];
+    snprintf(settings, sizeof settings, "%s/settings.txt", cache);
+    unplug_init(settings);
 
     int keys = disc_hw_keys_open();
     uint32_t prev = now_ms();
@@ -209,6 +218,7 @@ int main(void)
         prev = t;
         poll_keys(keys);
         vol_pending_tick();
+        unplug_poll();
         if (!screen_off) lv_timer_handler();
         usleep(5000);
     }

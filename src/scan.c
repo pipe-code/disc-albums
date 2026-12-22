@@ -262,7 +262,7 @@ static int jpg_out(JDEC *jd, void *bitmap, JRECT *r)
 }
 
 /* Devuelve RGB888 (w×h). Escala en el decodificador para no gastar memoria con portadas grandes. */
-static uint8_t *decode_image(const uint8_t *data, size_t len, int *w, int *h)
+static uint8_t *decode_image_min(const uint8_t *data, size_t len, int *w, int *h, int want)
 {
     if (len > 8 && memcmp(data, "\x89PNG", 4) == 0) {
         unsigned char *rgba; unsigned pw, ph;
@@ -273,17 +273,22 @@ static uint8_t *decode_image(const uint8_t *data, size_t len, int *w, int *h)
         *w = pw; *h = ph;
         return rgb;
     }
-    static uint8_t pool[16384];
+    uint8_t pool[16384];                                   /* local: se usa también desde otro hilo */
     JDEC jd; jpg_ctx c = { data, len, 0, NULL, 0, 0 };
     if (jd_prepare(&jd, jpg_in, pool, sizeof pool, &c) != JDR_OK) return NULL;
     int scale = 0, mn = jd.width < jd.height ? jd.width : jd.height;
-    while (scale < 3 && (mn >> (scale + 1)) >= COVER_SIZE) scale++;
+    while (scale < 3 && (mn >> (scale + 1)) >= want) scale++;
     c.w = (jd.width + (1 << scale) - 1) >> scale;
     c.h = (jd.height + (1 << scale) - 1) >> scale;
     c.rgb = calloc((size_t)c.w * c.h, 3);
     if (jd_decomp(&jd, jpg_out, scale) != JDR_OK) { free(c.rgb); return NULL; }
     *w = c.w; *h = c.h;
     return c.rgb;
+}
+
+static uint8_t *decode_image(const uint8_t *data, size_t len, int *w, int *h)
+{
+    return decode_image_min(data, len, w, h, COVER_SIZE);
 }
 
 /* recorte cuadrado central + promedio por áreas → BGRA de dw×dh */
@@ -341,6 +346,8 @@ static void make_covers(const char *id, const uint8_t *pic, uint32_t len)
         write_bin(path, out, dw, COVER_SIZE);
     }
     free(out); free(rgb);
+    snprintf(path, sizeof path, "%s/covers/%s_big.bin", cache_root, id);
+    remove(path);                                          /* la grande del reproductor se rehace si cambió */
 }
 
 /* ---------- recorrido ---------- */
@@ -737,4 +744,32 @@ int scan_library(const char *music, const char *cache, scan_progress_fn progress
     }
     free(albums); albums = NULL;
     return total;
+}
+
+/* ---------- portada grande para el reproductor ---------- */
+
+unsigned char *cover_big(const char *src_path, const char *bin_path, int size)
+{
+    size_t n = (size_t)size * size * 4;
+    uint8_t *out = malloc(n);
+    FILE *f = fopen(bin_path, "rb");
+    if (f) {                                                   /* ya está en la caché */
+        uint32_t hdr = 0;
+        int ok = fread(&hdr, 4, 1, f) == 1 && (int)(hdr >> 10 & 0x7ff) == size && fread(out, 1, n, f) == n;
+        fclose(f);
+        if (ok) return out;
+    }
+    uint8_t *pic = NULL; uint32_t plen = 0;
+    if (has_ext(src_path, ".flac")) {
+        flac_info fi;
+        if (read_flac(src_path, &fi, 1) == 0) { pic = fi.pic; plen = fi.pic_len; }
+    } else pic = read_file(src_path, &plen);
+    int w = 0, h = 0;
+    uint8_t *rgb = pic ? decode_image_min(pic, plen, &w, &h, size) : NULL;
+    free(pic);
+    if (!rgb) { free(out); return NULL; }
+    resample(rgb, w, h, out, size, size);
+    free(rgb);
+    write_bin(bin_path, out, size, size);
+    return out;
 }

@@ -10,6 +10,7 @@
 #include "app.h"
 #include "disc_hw.h"
 #include "pcm.h"
+#include "queue.h"
 
 #include <dlfcn.h>
 #include <math.h>
@@ -61,16 +62,20 @@ static unsigned int attenuation(int pct) { return pct <= 0 ? 255 : (unsigned int
 /* volumen de cada salida: el del cable (DAC) y el del Bluetooth son independientes, como en un teléfono */
 static int vol_wired = 30, vol_bt = 80;
 
-/* reescribe settings.txt cambiando solo los volúmenes (conserva "lang=" y otras opciones) */
+/* reescribe settings.txt cambiando solo volúmenes y shuffle (conserva "lang=" y otras opciones) */
 static void save_settings(void)
 {
     char keep[1024] = "", line[256];
+    pthread_mutex_lock(&mu);
+    int vw = vol_wired, vb = vol_bt, sh = info.shuffle, rp = info.repeat;
+    pthread_mutex_unlock(&mu);
     FILE *f = fopen(settings, "r");
     while (f && fgets(line, sizeof line, f))
-        if (strncmp(line, "volume", 6) && strlen(keep) + strlen(line) < sizeof keep - 1) strcat(keep, line);
+        if (strncmp(line, "volume", 6) && strncmp(line, "shuffle=", 8) && strncmp(line, "repeat=", 7) && strlen(keep) + strlen(line) < sizeof keep - 1)
+            strcat(keep, line);
     if (f) fclose(f);
     f = fopen(settings, "w");
-    if (f) { fputs(keep, f); fprintf(f, "volume=%d\nvolume_bt=%d\n", vol_wired, vol_bt); fclose(f); }
+    if (f) { fputs(keep, f); fprintf(f, "volume=%d\nvolume_bt=%d\nshuffle=%d\nrepeat=%d\n", vw, vb, sh, rp); fclose(f); }
 }
 
 static void load_settings(void)
@@ -80,6 +85,8 @@ static void load_settings(void)
     while (f && fgets(line, sizeof line, f))
         if (sscanf(line, "volume=%d", &v) == 1 && v >= 0 && v <= 100) info.volume = vol_wired = v;
         else if (sscanf(line, "volume_bt=%d", &v) == 1 && v >= 0 && v <= 100) vol_bt = v;
+        else if (sscanf(line, "shuffle=%d", &v) == 1) info.shuffle = v != 0;
+        else if (sscanf(line, "repeat=%d", &v) == 1 && v >= REPEAT_OFF && v <= REPEAT_ONE) info.repeat = v;
     if (f) fclose(f);
 }
 
@@ -463,8 +470,10 @@ static void *worker(void *arg)
                 continue;
             }
         } else consecutive_errors = 0;
-        if (info.track + 1 < info.ntracks) {                   /* siguiente pista del álbum */
-            info.track++; info.pos = 0;
+        int nx = r > 0 && info.repeat == REPEAT_ONE ? info.track : queue_after(info.track);
+        if (nx < 0 && info.repeat == REPEAT_ALL) nx = queue_restart(info.ntracks, info.shuffle);   /* otra vuelta al álbum */
+        if (nx >= 0) {                                         /* siguiente pista de la cola */
+            info.track = nx; info.pos = 0;
             info.dur = track_duration(info.album, info.track);
         } else {                                               /* fin del álbum */
             info.state = PL_STOPPED; info.pos = 0;
@@ -491,6 +500,8 @@ void player_play_album(int album, int track)
 {
     int n; lib_tracks(album, &n);
     pthread_mutex_lock(&mu);
+    if (track < 0) track = info.shuffle ? queue_random_start(n) : 0;
+    queue_build(n, track, info.shuffle);
     info.album = album; info.ntracks = n;
     req_track = track; info.track = track; info.pos = 0; info.dur = track_duration(album, track);
     info.state = PL_PLAYING;
@@ -519,13 +530,43 @@ static void jump(int track)
     pthread_mutex_unlock(&mu);
 }
 
-void player_next(void) { player_info i; player_get(&i); if (i.album >= 0) jump(i.track + 1); }
+void player_next(void)
+{
+    pthread_mutex_lock(&mu);
+    int nx = info.album >= 0 ? queue_after(info.track) : -1;
+    if (nx < 0 && info.album >= 0 && info.repeat == REPEAT_ALL) nx = queue_restart(info.ntracks, info.shuffle);
+    pthread_mutex_unlock(&mu);
+    if (nx >= 0) jump(nx);
+}
 
 void player_prev(void)
 {
-    player_info i; player_get(&i);
-    if (i.album < 0) return;
-    if (i.pos > 3 || i.track == 0) player_seek(0); else jump(i.track - 1);
+    pthread_mutex_lock(&mu);
+    int album = info.album, pos = info.pos, pv = queue_before(info.track);
+    pthread_mutex_unlock(&mu);
+    if (album < 0) return;
+    if (pos > 3 || pv < 0) player_seek(0); else jump(pv);
+}
+
+void player_set_repeat(int mode)
+{
+    if (mode < REPEAT_OFF || mode > REPEAT_ONE) mode = REPEAT_OFF;
+    pthread_mutex_lock(&mu);
+    int changed = mode != info.repeat;
+    info.repeat = mode;
+    pthread_mutex_unlock(&mu);
+    if (changed) { printf("repetir: %d\n", mode); save_settings(); }
+}
+
+void player_set_shuffle(int on)
+{
+    pthread_mutex_lock(&mu);
+    on = on != 0;
+    int changed = on != info.shuffle;
+    info.shuffle = on;
+    if (changed && info.album >= 0) queue_build(info.ntracks, info.track, on);   /* la actual sigue; el resto se reordena */
+    pthread_mutex_unlock(&mu);
+    if (changed) { printf("shuffle: %s\n", on ? "sí" : "no"); save_settings(); }
 }
 
 void player_seek(int s)

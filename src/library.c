@@ -57,6 +57,7 @@ int lib_load(const char *root)
 }
 
 int lib_count(void) { return nalbums; }
+const char *lib_dir(void) { return root_dir; }
 album_t *lib_get(int i) { return (i >= 0 && i < nalbums) ? &albums[i] : NULL; }
 
 const int cover_levels[4] = { COVER_SIZE, 84, 42, 21 };

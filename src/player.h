@@ -1,4 +1,4 @@
-/* Reproductor: cola = un álbum completo desde la pista elegida.
+/* Reproductor: cola = un álbum completo desde la pista elegida, en orden o aleatoria (shuffle).
  * Implementaciones: device/player_disc.c (decodificador de FiiO + DAC) y sim/player_sim.c (simulado). */
 #ifndef DISC_ALBUMS_PLAYER_H
 #define DISC_ALBUMS_PLAYER_H
@@ -12,10 +12,16 @@ typedef struct {
     int pos_ms;                  /* posición fina, para sincronizar la letra */
     int volume;                  /* 0–100 */
     int error;                   /* != 0 si la última pista no se pudo reproducir */
+    int shuffle;                 /* 1 = orden aleatorio */
+    int repeat;                  /* REPEAT_OFF / REPEAT_ALL (el álbum) / REPEAT_ONE (la canción) */
 } player_info;
 
 void player_init(const char *music_root, const char *settings_path);
+#define PLAYER_FROM_START (-1)       /* empezar el álbum: la pista 1, o una al azar con shuffle */
 void player_play_album(int album_index, int start_track);
+enum { REPEAT_OFF, REPEAT_ALL, REPEAT_ONE };
+void player_set_repeat(int mode);  /* también se guarda en settings.txt */
+void player_set_shuffle(int on);   /* se guarda en settings.txt; la pista actual sigue sonando */
 void player_toggle(void);
 void player_next(void);
 void player_prev(void);

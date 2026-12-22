@@ -286,11 +286,13 @@ void coverflow_create(void)
     lv_obj_set_style_bg_color(arc, lv_color_hex(0xd8d8de), LV_PART_KNOB);
     lv_obj_set_style_pad_all(arc, 1, LV_PART_KNOB);
 
+    status_create(scr);
+
     /* fila superior: botón "reproduciendo" y la pastilla del filtro activo (tocarla quita el filtro) */
     top_row = lv_obj_create(scr);
     lv_obj_remove_style_all(top_row);
     lv_obj_set_size(top_row, 260, 34);
-    lv_obj_align(top_row, LV_ALIGN_TOP_MID, 0, 16);
+    lv_obj_align(top_row, LV_ALIGN_TOP_MID, 0, 26);   /* debajo de la línea de batería y brillo */
     lv_obj_set_flex_flow(top_row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(top_row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(top_row, 8, 0);

@@ -24,6 +24,7 @@ typedef struct {
 
 /* library.c */
 int lib_load(const char *root);
+const char *lib_dir(void);          /* carpeta de la caché */
 int lib_count(void);
 album_t *lib_get(int i);
 extern const int cover_levels[4];   /* anchos: 168, 84, 42, 21 (alto siempre 168) */
@@ -83,6 +84,10 @@ void nowplaying_back(void);
 void output_screen_open(void);
 void output_screen_close(void);
 int output_screen_is_open(void);
+
+/* status_ui.c: batería y brillo arriba del carrusel */
+void status_create(lv_obj_t *parent);
+int status_popup_close(void);   /* 1 si había una ventanita de brillo abierta */
 
 /* lockscreen.c */
 void lock_init(void);         /* al abrir la app: busca el GIF una vez */
