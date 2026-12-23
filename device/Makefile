@@ -17,7 +17,7 @@ LDFLAGS     := -no-pie -Wl,--dynamic-linker=/lib/ld-linux-mipsn8.so.1 -Wl,-rpath
 LDLIBS      := $(LVGL)/lib/liblvgl.a $(TP)/freetype/lib/libfreetype.a $(SDK)/lib/libdisc_hw.so.1 \
                $(TP)/tinyalsa/lib/libtinyalsa.so -pthread -lm -ldl
 
-APP_SRC     := $(wildcard ../src/*.c) main_disc.c player_disc.c bt_disc.c unplug_disc.c hw_disc.c avrcp_disc.c
+APP_SRC     := $(wildcard ../src/*.c) main_disc.c player_disc.c bt_disc.c unplug_disc.c hw_disc.c avrcp_disc.c eq_disc.c
 OBJ         := $(patsubst %.c,build/%.o,$(notdir $(APP_SRC))) build/fbdev.o build/evdev.o
 PKG         := build/tfcard/apps/disc_albums
 

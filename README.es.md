@@ -23,6 +23,7 @@ App de terceros para el **FiiO SNOWSKY DISC** (firmware V2.73 o superior) para n
   3. solo la portada girando, a la resolución completa de la pantalla.
 - **Aleatorio y repetir**: botones a los lados de los controles del reproductor. Repetir pasa por apagado, álbum y canción. Ambos se recuerdan.
 - **Salida Bluetooth**: toca la pastilla de salida en el reproductor para elegir audífonos con cable o un parlante/audífonos Bluetooth. Solo se conecta al dispositivo que tocas, nunca solo. SBC a 44,1 kHz (SBC XQ si el dispositivo lo admite), con su propio volumen. El parlante muestra el título, el artista y el álbum, y sus botones de reproducir/pausa/siguiente/anterior controlan el Disc (AVRCP).
+- **Ecualizador**: usa el perfil de ecualización personalizado que dejes activo en los ajustes del Disc (bandas y ganancia master), por cable y por Bluetooth. Para cambiarlo, sal de la app, elige otro perfil y vuelve a abrirla. Los perfiles de fábrica todavía no se aplican.
 - **Batería y brillo**: el nivel de batería aparece arriba del carrusel, ya que la app tapa la cortina del Disc. Toca el sol para cambiar el brillo de la pantalla.
 - **Botones físicos** como en el reproductor original: Vol ± (toque = volumen; mantener = canción siguiente/anterior), Play (pausa; mantener = siguiente canción), encendido = apagar pantalla.
 - **Pantalla de bloqueo** con el GIF elegido en la configuración del Disc; se vuelve deslizando.

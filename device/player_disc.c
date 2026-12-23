@@ -11,6 +11,7 @@
 #include "disc_hw.h"
 #include "pcm.h"
 #include "queue.h"
+#include "eq_disc.h"
 
 #include <dlfcn.h>
 #include <math.h>
@@ -215,6 +216,25 @@ static void read_stock_config(void)
         if (d == 0 || d == 1) stock_dre = d;
     }
     printf("filtro del original: %d, DRE: %d\n", stock_filter, stock_dre);
+    /* ecualizador del Disc (solo lectura): EQ_TYPE de SYSCONFIG = STYLE_PRESET de la fila de PEQ con las bandas */
+    q = popen("T=$(sqlite3 -readonly /usr/data/fiio/db/sysconfig.db 'SELECT EQ_TYPE FROM SYSCONFIG LIMIT 1'); echo \"$T\"; "
+              "[ \"$T\" -gt 0 ] 2>/dev/null && sqlite3 -readonly -separator '|' /usr/data/fiio/db/song.db "
+              "\"SELECT MASTER_GAIN, PARAMS_JSON FROM PEQ WHERE STYLE_PRESET=$T AND PARAMS_JSON IS NOT NULL ORDER BY ID DESC LIMIT 1\" 2>/dev/null", "r");
+    if (q) {
+        static char line[8192];
+        int type = -1;
+        if (fgets(line, sizeof line, q)) type = atoi(line);
+        line[0] = 0;
+        if (!fgets(line, sizeof line, q)) line[0] = 0;
+        pclose(q);
+        char *bar = strchr(line, '|');
+        if (type > 0 && bar && eq_set(atof(line), bar + 1) > 0) {
+            char d[700];
+            eq_describe(d, sizeof d);
+            printf("ecualizador del Disc (perfil %d): %s\n", type, d);
+        } else
+            printf("ecualizador del Disc: %s\n", type == 0 ? "apagado" : type > 0 ? "perfil sin bandas guardadas (no se aplica)" : "no se pudo leer");
+    }
 }
 
 /* deja el DAC y el PCM listos a la frecuencia pedida */
@@ -347,6 +367,7 @@ static int play_current(void)
     if (output_for_rate(rate, vol) != 0) { fprintf(stderr, "sin salida de audio a %u Hz\n", rate); dec.close(h); dec.shutdown(); return -1; }
     disc_hw_audio_set_mute(dac, 0);                            /* por si quedó silenciado tras una pausa */
     if (seek > 0) seek_to(h, seek);
+    eq_reset();
 
     static int32_t buf[BLOCK_FRAMES * 2];
     uint64_t frames = (uint64_t)(seek > 0 ? seek : 0) * rate;
@@ -365,6 +386,7 @@ static int play_current(void)
             pthread_mutex_unlock(&mu);
             flush_output();
             seek_to(h, s);
+            eq_reset();
             frames = (uint64_t)s * rate;
             guard_t0 = mono_ms(); guard_f0 = frames;
             continue;
@@ -398,6 +420,7 @@ static int play_current(void)
         if (ch == 1) {                                         /* mono → estéreo */
             for (int i = (int)nfr * 2 - 1; i >= 0; i--) buf[i] = buf[i / 2];
         }
+        eq_process(buf, nfr, rate);                            /* ecualizador del Disc (si hay uno activo) */
         if (write_pcm(buf, nfr, rate, info.volume) != 0) {
             if (++fails >= 5) { fprintf(stderr, "salida de audio rota: se detiene\n"); result = -1; break; }
             usleep(200000);

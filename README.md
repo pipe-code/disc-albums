@@ -23,6 +23,7 @@ A third-party app for the **FiiO SNOWSKY DISC** (firmware V2.73 or later) to bro
   3. just the spinning cover, at full screen resolution.
 - **Shuffle and repeat** — buttons on both sides of the player controls. Repeat cycles through off, album and song. Both are remembered.
 - **Bluetooth output** — tap the output pill on the player to pick wired headphones or a Bluetooth speaker/headphones. It only connects to the device you tap, never on its own. SBC at 44.1 kHz (SBC XQ when supported), with its own volume. The speaker shows the song title, artist and album, and its play/pause/next/previous buttons control the Disc (AVRCP).
+- **Equalizer** — uses the custom EQ profile you set as active in the Disc settings (bands and master gain), over wired and Bluetooth. To change it, exit the app, pick another profile and reopen. The built-in presets are not applied yet.
 - **Battery and brightness** — the battery level sits at the top of the carousel, since the app covers the Disc's own pull-down. Tap the sun to change the screen brightness.
 - **Hardware buttons** like the stock player: Vol ± (press = volume; hold = next/previous song), Play (pause; hold = next song), Power = screen off.
 - **Lock screen** with the GIF chosen in the Disc settings; swipe to return.
