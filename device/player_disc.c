@@ -273,17 +273,23 @@ static int output_for_rate(unsigned int rate, int vol)
     if (stock_filter >= 0) disc_hw_audio_set_filter(dac, (disc_hw_dac_filter)stock_filter);
     if (stock_dre >= 0) disc_hw_audio_set_dre(dac, stock_dre);
     disc_hw_audio_set_attenuation(dac, attenuation(vol), attenuation(vol));
-    struct pcm_config cfg = {
-        /* ~500 ms de búfer (25 periodos de 20 ms): aguanta pausas de la interfaz sin quedarse sin audio */
-        .channels = 2, .rate = rate, .period_size = rate / 50, .period_count = 25,
-        .format = PCM_FORMAT_S32_LE, .start_threshold = (rate / 50) * 4,
-    };
-    pcm = pcm_open(DISC_HW_PCM_CARD, DISC_HW_PCM_DEVICE, PCM_OUT, &cfg);
-    if (!pcm || !pcm_is_ready(pcm)) {
-        fprintf(stderr, "pcm %u Hz: %s\n", rate, pcm ? pcm_get_error(pcm) : "?");
+    /* ~500 ms de búfer (25 periodos de 20 ms): aguanta pausas de la interfaz sin quedarse sin audio.
+     * El controlador tiene un tope en bytes: a 192 kHz y más no cabe, así que se prueba con menos periodos. */
+    static const unsigned int counts[] = { 25, 16, 12, 8, 6, 4 };
+    for (unsigned int i = 0; i < sizeof counts / sizeof *counts; i++) {
+        struct pcm_config cfg = {
+            .channels = 2, .rate = rate, .period_size = rate / 50, .period_count = counts[i],
+            .format = PCM_FORMAT_S32_LE, .start_threshold = (rate / 50) * 4,
+        };
+        pcm = pcm_open(DISC_HW_PCM_CARD, DISC_HW_PCM_DEVICE, PCM_OUT, &cfg);
+        if (pcm && pcm_is_ready(pcm)) {
+            if (i) printf("pcm %u Hz: búfer de %u ms\n", rate, counts[i] * 20);
+            break;
+        }
+        fprintf(stderr, "pcm %u Hz, %u periodos: %s\n", rate, counts[i], pcm ? pcm_get_error(pcm) : "?");
         close_pcm();
-        return -1;
     }
+    if (!pcm) return -1;
     pcm_rate = rate;
     disc_hw_audio_set_mute(dac, 0);
     return 0;
